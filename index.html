@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Speak">
+<meta name="theme-color" content="#F2F4F6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101114" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Speak</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 홈 -->
+<main id="v-home" class="view">
+  <header class="top">
+    <div>
+      <p class="sub" id="today"></p>
+      <h1>오늘도 한 마디</h1>
+      <span class="age" id="age" hidden></span>
+    </div>
+    <button class="icon-btn" data-go="settings" aria-label="설정">
+      <svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+    </button>
+  </header>
+
+  <button class="drive-card" id="open-drive">
+    <div class="drive-card-text">
+      <span class="pill">손 안 대고</span>
+      <strong>운전 모드</strong>
+      <span>시작만 누르면 듣고, 말하고, 고쳐줘요</span>
+    </div>
+    <div class="drive-card-icon">
+      <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="17" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="24" cy="24" r="4.5" fill="currentColor"/><path d="M8 21c6-3 26-3 32 0M24 28.5V41M19.5 26l-9 9.5M28.5 26l9 9.5" stroke="currentColor" stroke-width="4" fill="none" stroke-linecap="round"/></svg>
+    </div>
+  </button>
+
+  <section class="today-card" id="today-card"></section>
+
+  <section class="stats" id="stats"></section>
+
+  <section class="menu">
+    <button class="menu-item" data-go="say">
+      <span class="mi-icon pink"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/></svg></span>
+      <span class="mi-text"><strong>아빠 영어 표현</strong><span>식사·잠자리·훈육 등 128개 표현</span></span>
+      <span class="chev">›</span>
+    </button>
+    <button class="menu-item" data-go="sound">
+      <span class="mi-icon green"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
+      <span class="mi-text"><strong>발음 교정</strong><span>R·L, F·P, V·B, TH 등 어려운 소리</span></span>
+      <span class="chev">›</span>
+    </button>
+    <button class="menu-item" data-go="talk">
+      <span class="mi-icon blue"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4V5Z"/></svg></span>
+      <span class="mi-text"><strong>대화하기</strong><span>아이와 상황극, 자유 대화, 어순 교정</span></span>
+      <span class="chev">›</span>
+    </button>
+    <button class="menu-item" data-go="words">
+      <span class="mi-icon orange"><svg viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg></span>
+      <span class="mi-text"><strong>단어</strong><span>소리 내어 외우는 플래시카드</span></span>
+      <span class="chev">›</span>
+    </button>
+  </section>
+
+  <section id="recent-fixes"></section>
+</main>
+
+<!-- 대화 -->
+<main id="v-talk" class="view" hidden>
+  <header class="bar">
+    <button class="back" data-go="home" aria-label="뒤로">‹</button>
+    <h2>대화하기</h2>
+    <button class="text-btn" id="talk-reset">새 대화</button>
+  </header>
+  <div class="chips" id="topic-chips"></div>
+  <div class="chat" id="chat"></div>
+  <div class="composer">
+    <div class="live" id="talk-live" hidden></div>
+    <div class="composer-row">
+      <textarea id="talk-input" rows="1" placeholder="영어로 써보세요" autocomplete="off" autocapitalize="sentences"></textarea>
+      <button class="send" id="talk-send" aria-label="보내기"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+    </div>
+    <button class="mic-big" id="talk-mic"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>눌러서 말하기</span></button>
+  </div>
+</main>
+
+<!-- 발음 -->
+<main id="v-say" class="view" hidden>
+  <header class="bar">
+    <button class="back" data-go="home" aria-label="뒤로">‹</button>
+    <h2>따라 말하기</h2>
+    <span class="count" id="say-count"></span>
+  </header>
+  <div class="chips" id="say-src"></div>
+  <section class="card big-card">
+    <p class="ko" id="say-ko"></p>
+    <p class="en" id="say-en"></p>
+    <p class="heard" id="say-heard"></p>
+    <div class="score" id="say-score" hidden></div>
+  </section>
+  <div class="row3">
+    <button class="soft" id="say-listen">듣기</button>
+    <button class="soft" id="say-slow">천천히</button>
+    <button class="soft" id="say-next">다음</button>
+  </div>
+  <button class="mic-big" id="say-mic"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>따라 말하기</span></button>
+</main>
+
+<!-- 발음 교정 -->
+<main id="v-sound" class="view" hidden>
+  <header class="bar">
+    <button class="back" data-go="home" aria-label="뒤로">‹</button>
+    <h2>발음 교정</h2>
+    <span class="count" id="sound-count"></span>
+  </header>
+  <div class="chips" id="sound-chips"></div>
+  <section class="tip" id="sound-tip"></section>
+  <section class="card big-card sound-card">
+    <p class="ko" id="sound-label"></p>
+    <p class="en word" id="sound-en"></p>
+    <p class="vs" id="sound-vs"></p>
+    <p class="heard" id="sound-heard"></p>
+    <div class="score" id="sound-score" hidden></div>
+  </section>
+  <div class="row3">
+    <button class="soft" id="sound-listen">듣기</button>
+    <button class="soft" id="sound-compare">비교 듣기</button>
+    <button class="soft" id="sound-next">다음</button>
+  </div>
+  <button class="mic-big" id="sound-mic"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>말해보기</span></button>
+  <p class="foot">음성 인식이 알아들은 단어로 판단해요. 원어민 귀와 똑같진 않지만, 인식기가 알아들으면 대부분 사람도 알아들어요.</p>
+</main>
+
+<!-- 단어 -->
+<main id="v-words" class="view" hidden>
+  <header class="bar">
+    <button class="back" data-go="home" aria-label="뒤로">‹</button>
+    <h2>단어</h2>
+    <span class="count" id="word-count"></span>
+  </header>
+  <section class="card big-card word-card">
+    <div class="boxes" id="word-box"></div>
+    <p class="en word" id="word-en"></p>
+    <p class="ko" id="word-ko"></p>
+    <p class="example" id="word-ex"></p>
+    <p class="heard" id="word-heard"></p>
+  </section>
+  <div class="row3">
+    <button class="soft" id="word-listen">듣기</button>
+    <button class="soft danger" id="word-no">몰라요</button>
+    <button class="soft good" id="word-yes">알아요</button>
+  </div>
+  <button class="mic-big" id="word-mic"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>예문 말해보기</span></button>
+</main>
+
+<!-- 설정 -->
+<main id="v-settings" class="view" hidden>
+  <header class="bar">
+    <button class="back" data-go="home" aria-label="뒤로">‹</button>
+    <h2>설정</h2>
+    <span></span>
+  </header>
+  <section class="group">
+    <label class="field">
+      <span>Claude API 키</span>
+      <input id="set-key" type="password" placeholder="sk-ant-..." autocomplete="off" autocapitalize="off" spellcheck="false">
+      <small>대화 기능에 필요해요. 이 폰에만 저장되고 다른 곳엔 보내지 않아요 (Anthropic API로만 전송).</small>
+    </label>
+    <label class="field">
+      <span>대화 모델</span>
+      <select id="set-model">
+        <option value="claude-opus-5-5">Claude Opus 5.5 · 가장 똑똑함 (기본)</option>
+        <option value="claude-sonnet-5-5">Claude Sonnet 5.5 · 균형</option>
+        <option value="claude-haiku-5-5">Claude Haiku 5.5 · 가장 빠르고 저렴</option>
+      </select>
+    </label>
+    <button class="soft wide" id="set-test">연결 테스트</button>
+    <p class="note" id="set-test-out"></p>
+  </section>
+  <section class="group">
+    <label class="field">
+      <span>아이 생일</span>
+      <input id="set-born" type="date">
+    </label>
+    <label class="field">
+      <span>아이를 부를 영어 이름 (선택)</span>
+      <input id="set-child" type="text" placeholder="예: Junie" autocomplete="off">
+      <small>상황극과 표현 연습에서 sweetie 대신 이 이름으로 불러줘요.</small>
+    </label>
+  </section>
+  <section class="group">
+    <label class="field">
+      <span>내 수준</span>
+      <select id="set-level">
+        <option value="beginner">초급 · 쉬운 단어, 짧은 문장</option>
+        <option value="intermediate">중급</option>
+        <option value="advanced">고급 · 자연스러운 원어민 속도</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>말하기 속도 <b id="rate-val"></b></span>
+      <input id="set-rate" type="range" min="0.6" max="1.2" step="0.05">
+    </label>
+    <label class="field">
+      <span>영어 목소리</span>
+      <select id="set-voice"></select>
+    </label>
+    <label class="toggle"><span>교정 후 다시 따라 말하기</span><input type="checkbox" id="set-repeat"><i></i></label>
+    <label class="toggle"><span>교정 설명을 한국어로 읽어주기</span><input type="checkbox" id="set-ko"><i></i></label>
+    <label class="toggle"><span>대화 답변 자동으로 읽기 (터치 모드)</span><input type="checkbox" id="set-auto"><i></i></label>
+  </section>
+  <section class="group">
+    <button class="soft wide danger" id="set-clear">학습 기록 초기화</button>
+  </section>
+</main>
+
+<!-- 운전 모드 -->
+<div id="drive" hidden>
+  <div class="d-top">
+    <div class="d-seg" id="d-mode">
+      <button data-m="talk" class="on">대화</button>
+      <button data-m="say">육아</button>
+      <button data-m="sound">발음</button>
+      <button data-m="words">단어</button>
+    </div>
+    <button class="d-exit" id="d-exit">종료</button>
+  </div>
+  <button class="d-stage" id="d-stage">
+    <div class="orb" id="d-orb"><span></span></div>
+    <p class="d-status" id="d-status">화면 아무 곳이나 누르면 시작해요</p>
+    <p class="d-main" id="d-main"></p>
+    <p class="d-sub" id="d-sub"></p>
+    <p class="d-hint" id="d-hint">말로 조작: "next" · "repeat" · "slower" · "pause"</p>
+  </button>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
