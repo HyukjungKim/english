@@ -54,17 +54,20 @@ function loadVoices() {
   if (!synth) return;
   voices = synth.getVoices();
   const sel = $('set-voice');
-  const en = voices.filter(v => /^en[-_]/i.test(v.lang));
-  const rank = v => (/(enhanced|premium|neural|natural)/i.test(v.name) ? 0 : 1) + (/en[-_]US/i.test(v.lang) ? 0 : 0.5);
-  en.sort((a, b) => rank(a) - rank(b));
-  sel.innerHTML = '<option value="">자동 선택</option>' + en.map(v => `<option value="${esc(v.name)}">${esc(v.name)} (${esc(v.lang)})</option>`).join('');
-  sel.value = S.voice;
+  const en = voices.filter(v => /^en[-_]/i.test(v.lang)).sort((a, b) => rank(a) - rank(b));
+  const label = v => ({ 0: ' · 프리미엄', 1: ' · 고음질' })[tier(v)] || '';
+  sel.innerHTML = '<option value="">자동 선택 (가장 좋은 음성)</option>' + en.map(v => `<option value="${esc(v.name)}">${esc(v.name)}${label(v)} (${esc(v.lang)})</option>`).join('');
+  sel.value = en.some(v => v.name === S.voice) ? S.voice : '';
+  const hint = $('voice-hint');
+  if (hint) hint.hidden = !voices.length || en.some(v => tier(v) === 0);
 }
+// 아이폰 음성 품질: 프리미엄(0) > 고음질(1) > 기본(2). 이름이나 voiceURI에 표시돼요.
+const tier = v => { const s = (v.name || '') + ' ' + (v.voiceURI || ''); return /premium|프리미엄/i.test(s) ? 0 : /enhanced|고음질|neural|natural/i.test(s) ? 1 : 2; };
+const rank = v => tier(v) * 10 + (/en[-_]US/i.test(v.lang) ? 0 : 1) + (/Ava|Zoe|Evan|Samantha|Nathan|Allison/i.test(v.name) ? 0 : 0.5);
 function pickVoice(lang) {
-  if (lang === 'ko') return voices.find(v => /^ko/i.test(v.lang)) || null;
+  if (lang === 'ko') return voices.filter(v => /^ko/i.test(v.lang)).sort((a, b) => tier(a) - tier(b))[0] || null;
   if (S.voice) { const v = voices.find(v => v.name === S.voice); if (v) return v; }
-  const en = voices.filter(v => /^en[-_]US/i.test(v.lang));
-  return en.find(v => /(enhanced|premium)/i.test(v.name)) || en.find(v => /Samantha|Ava|Allison|Google US/i.test(v.name)) || en[0] || voices.find(v => /^en/i.test(v.lang)) || null;
+  return voices.filter(v => /^en[-_]/i.test(v.lang)).sort((a, b) => rank(a) - rank(b))[0] || null;
 }
 if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; }
 
@@ -644,7 +647,7 @@ async function handleRate(cmd, id) {
 
 async function driveTalk(id) {
   if (!S.key) { dSet('paused', 'API 키가 없어요', '설정에서 Claude API 키를 넣어주세요', '발음·단어 모드는 키 없이도 돼요'); await speak('Please add your API key in settings first.'); D.active = false; return; }
-  let r, silent = 0, lastReply = '';
+  let r, silent = 0, lastReply = '', lead = '';
   const think = async (text) => {
     dSet('think', '생각 중', null, '');
     const saved = history; history = D.history;
@@ -657,23 +660,23 @@ async function driveTalk(id) {
     if (!alive(id)) return;
     if (r.has_error && r.corrected) {
       dSet('fix', '이렇게 말해요', r.corrected, r.original ? '내가 한 말: ' + r.original : '');
-      await speak('Small fix.', { rate: S.rate }); if (!alive(id)) return;
-      await dSpeak(id, r.corrected, { rate: Math.max(0.6, S.rate - 0.1) });
+      await dSpeak(id, `Small fix. ${r.corrected}`, { rate: Math.max(0.6, S.rate - 0.05) });
       if (S.koExplain && r.explanation_ko) { dSet('fix', '설명', null, r.explanation_ko); await dSpeak(id, r.explanation_ko, { lang: 'ko' }); }
       if (S.repeatFix) {
-        await dSpeak(id, 'Say it with me.');
+        await dSpeak(id, S.koExplain && r.explanation_ko ? `Say it with me. ${r.corrected}` : 'Say it with me.');
         dSet('listen', null, r.corrected, '');
         const t = await dListen(id, '따라 말해보세요');
         if (t && !command(t)) {
           const g = grade(r.corrected, t);
           dSet('speak', null, null, '들린 말: ' + t, g.html);
-          await dSpeak(id, g.score >= 85 ? 'Perfect!' : 'Nice try. ' + r.corrected);
+          lead = g.score >= 85 ? 'Perfect!' : 'Good try!';
         }
       }
     }
     lastReply = r.reply;
     dSet('speak', '말하는 중', r.reply, '');
-    await dSpeak(id, r.reply);
+    // 칭찬과 다음 말을 한 번에 이어서 읽어 끊김을 줄여요
+    await dSpeak(id, lead ? `${lead} ${r.reply}` : r.reply); lead = '';
     let heard = '';
     for (;;) {
       heard = await dListen(id);
@@ -791,8 +794,7 @@ async function driveWords(id) {
     await dSpeak(id, en); await sleep(250);
     await dSpeak(id, ko, { lang: 'ko' });
     dSet('speak', null, en, ex);
-    await dSpeak(id, ex);
-    await dSpeak(id, 'Your turn.', { rate: S.rate });
+    await dSpeak(id, `${ex} Your turn.`);
     let good = false, tries = 0;
     while (tries < 2) {
       dSet('listen', null, ex, ko);
