@@ -12,7 +12,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <title>Speak</title>
-<link rel="stylesheet" href="style.css">
+<meta name="app-version" content="__VERSION__">
+<link rel="stylesheet" href="style.css?v=__VERSION__">
 </head>
 <body>
 
@@ -204,6 +205,11 @@
     <button class="soft wide" id="set-test">연결 테스트</button>
     <p class="note" id="set-test-out"></p>
     <div class="credit" id="credit-box"></div>
+    <div class="links">
+      <a href="https://platform.claude.com/usage" target="_blank" rel="noopener">사용량 보기</a>
+      <a href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener">잔액·충전</a>
+      <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">API 키 관리</a>
+    </div>
     <label class="field">
       <span>충전한 금액 ($)</span>
       <input id="set-credit" type="text" inputmode="decimal" placeholder="예: 5" autocomplete="off">
@@ -260,6 +266,7 @@
   <section class="group">
     <button class="soft wide danger" id="set-clear">학습 기록 초기화</button>
   </section>
+  <p class="foot" id="app-ver"></p>
 </main>
 
 <!-- 운전 모드 -->
@@ -284,7 +291,7 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="data.js"></script>
-<script src="app.js"></script>
+<script src="data.js?v=__VERSION__"></script>
+<script src="app.js?v=__VERSION__"></script>
 </body>
 </html>

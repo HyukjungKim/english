@@ -1300,6 +1300,22 @@ $('st-body').addEventListener('click', e => {
 });
 $('st-range').onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; stRange = +b.dataset.r; renderStats(); };
 
+/* ───────── 새 버전 자동 적용 ───────── */
+// 홈 화면 앱은 예전 파일을 오래 들고 있어서, 열 때마다 서버의 버전과 비교해 다르면 새로 불러와요.
+const APP_VER = document.querySelector('meta[name=app-version]')?.content || '';
+$('app-ver').textContent = '버전 ' + (APP_VER.startsWith('__') ? '개발' : APP_VER);
+async function checkUpdate() {
+  if (!APP_VER || APP_VER.startsWith('__') || D.active) return;
+  try {
+    const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const v = (await r.text()).trim();
+    if (v && v !== APP_VER && /^[\w.-]{4,40}$/.test(v)) location.replace(location.pathname + '?v=' + encodeURIComponent(v) + location.hash);
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+checkUpdate();
+
 /* ───────── 시작 ───────── */
 const startDrive = location.hash === '#drive';
 go(startDrive ? 'home' : (location.hash.slice(1) || 'home'));
