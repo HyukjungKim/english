@@ -69,9 +69,10 @@ function loadVoices() {
 const tier = v => { const s = (v.name || '') + ' ' + (v.voiceURI || ''); return /premium|프리미엄/i.test(s) ? 0 : /enhanced|고음질|neural|natural/i.test(s) ? 1 : 2; };
 const rank = v => tier(v) * 10 + (/en[-_]US/i.test(v.lang) ? 0 : 1) + (/Ava|Zoe|Evan|Samantha|Nathan|Allison/i.test(v.name) ? 0 : 0.5);
 function pickVoice(lang) {
-  if (lang === 'ko') return voices.filter(v => /^ko/i.test(v.lang)).sort((a, b) => tier(a) - tier(b))[0] || null;
-  if (S.voice) { const v = voices.find(v => v.name === S.voice); if (v) return v; }
-  return voices.filter(v => /^en[-_]/i.test(v.lang)).sort((a, b) => rank(a) - rank(b))[0] || null;
+  const ok = v => !(S.badVoices || []).includes(v.name);
+  if (lang === 'ko') return voices.filter(v => /^ko/i.test(v.lang) && ok(v)).sort((a, b) => tier(a) - tier(b))[0] || null;
+  if (S.voice) { const v = voices.find(v => v.name === S.voice && ok(v)); if (v) return v; }
+  return voices.filter(v => /^en[-_]/i.test(v.lang) && ok(v)).sort((a, b) => rank(a) - rank(b))[0] || null;
 }
 if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; }
 
@@ -94,17 +95,33 @@ function speak(text, { lang = 'en', rate } = {}) {
   text = speechText(text, lang);
   return new Promise(resolve => {
     if (!synth || !text) return resolve();
-    const u = new SpeechSynthesisUtterance(text);
-    const v = pickVoice(lang);
-    if (v) u.voice = v;
-    u.lang = lang === 'ko' ? 'ko-KR' : (v?.lang || 'en-US');
-    u.rate = rate ?? (lang === 'ko' ? 1.05 : S.rate);
-    let done = false;
-    const fin = () => { if (!done) { done = true; clearTimeout(guard); resolve(); } };
-    // iOS에서 onend가 가끔 안 오는 문제 대비
-    const guard = setTimeout(fin, 2500 + text.length * 110 / u.rate);
-    u.onend = fin; u.onerror = fin;
-    synth.speak(u);
+    // Safari가 일시정지 상태로 멈춰 있으면 소리가 안 나요: 비우고 다시 깨워요
+    try { if (synth.speaking || synth.pending) synth.cancel(); synth.resume(); } catch {}
+    let done = false, guard = null, startT = null;
+    const fin = () => { if (!done) { done = true; clearTimeout(guard); clearTimeout(startT); resolve(); } };
+    const attempt = (voice, retry) => {
+      const u = new SpeechSynthesisUtterance(text);
+      if (voice) u.voice = voice;
+      u.lang = lang === 'ko' ? 'ko-KR' : (voice?.lang || 'en-US');
+      u.rate = rate ?? (lang === 'ko' ? 1.05 : S.rate);
+      let started = false;
+      u.onstart = () => { started = true; clearTimeout(startT); };
+      u.onend = fin; u.onerror = () => { if (!started && retry) return; fin(); };
+      // 1.8초 안에 소리가 시작되지 않으면: 그 목소리를 빼고 기본 목소리로 한 번 더
+      startT = setTimeout(() => {
+        if (started || done) return;
+        try { synth.cancel(); } catch {}
+        if (retry) {
+          if (voice) { S.badVoices = [...new Set([...(S.badVoices || []), voice.name])]; saveS(); toast(`"${voice.name}" didn't play, so I switched to another voice.`, 3500); }
+          attempt(pickVoice(lang), false);
+        } else { toast('No sound. Check the volume and that the phone is not on silent.', 4000); fin(); }
+      }, 1800);
+      clearTimeout(guard);
+      // iOS에서 onend가 가끔 안 오는 문제 대비
+      guard = setTimeout(fin, 4000 + text.length * 110 / u.rate);
+      synth.speak(u);
+    };
+    attempt(pickVoice(lang), true);
   });
 }
 function stopSpeak() { try { synth?.cancel(); } catch {} }
@@ -167,7 +184,7 @@ function listen({ maxMs = 30000, waitMs = 9000, silenceMs = 1600, onInterim } = 
       // 말하기 전 걸린 시간(삐 소리 뒤 첫 소리까지)과 말한 시간
       lastListen = tFirst ? { l: Math.round(tFirst - t0), d: tLast - tFirst > 250 ? Math.round(tLast - tFirst) : null } : null;
       clearTimeout(silenceT); clearTimeout(waitT); clearTimeout(maxT);
-      try { rec && rec.stop(); } catch {}
+      try { rec && rec.abort(); } catch { try { rec && rec.stop(); } catch {} }
       if (activeRec === handle) activeRec = null;
       resolve(full());
     };
@@ -264,7 +281,7 @@ function topicPrompt(drive) {
   const t = (TOPICS.find(t => t[0] === S.topic) || TOPICS[0]);
   const kid = S.child ? `the child (call them "${S.child}")` : 'the child';
   if (t[0] === 'dad') return `Activity: PARENT ROLE-PLAY. Each turn, describe ONE short, concrete everyday situation with ${kid} in simple English (e.g. "Your little one just threw the spoon on the floor." or "It's bedtime, but your child wants to keep playing."), then ask "What would you say?". Rotate through meals, sleep, bath, play, going out, feelings, safety, discipline, praise and comforting. Pick situations that fit the child's age. IMPORTANT: every answer from the learner is what they would say TO THEIR CHILD in that situation. It is never addressed to you, even when it is a question like "Are you okay?" or "Are you feeling good?". Never answer it as if it were said to you, and never reply "I'm good, thank you".
-For each answer: correct real language mistakes (especially word order) in the JSON fields. Then in "reply": (1) one short comment on whether it fits the situation and the goal (for example, stopping the behavior, naming the feeling, setting a gentle limit), (2) if it could be better for this situation, give one natural phrase a native parent would actually say, starting with "You could say:", (3) then present the next situation and ask "What would you say?".`;
+For each answer: correct real language mistakes (especially word order) in the JSON fields. Then in "reply": (1) one short comment on whether it fits the situation and the goal (for example, stopping the behavior, naming the feeling, setting a gentle limit), (2) if it could be better for this situation, give one natural phrase a native parent would actually say, starting with "You could say:", (3) then present the next situation and ask "What would you say?".${(P.rp || []).length ? `\nSituations already practiced (do NOT repeat these or close variations; pick something different): ${P.rp.slice(-25).join('; ')}.` : ''}`;
   if (t[0] === 'coach') return `Activity: PARENT COACH. The learner will often ask, in Korean or English, how to say something to ${kid} (e.g. "이거 만지지 마 영어로?"). In "reply", give 1-2 short, natural phrases a native-speaking parent actually uses with a toddler, then invite them to say it out loud ("Try saying it."). If they say a phrase, check it and suggest the most natural version. If they don't ask anything, suggest a useful everyday phrase for parenting and ask them to repeat it.`;
   return `Topic: ${t[2]}.`;
 }
@@ -290,6 +307,7 @@ The reply and corrected text are READ ALOUD by a text-to-speech voice, so write 
 - Open naturally with a short reaction when it fits ("Oh, nice!", "Aw, that's sweet.", "Hmm, good question.", "Ha, I love that.").
 - No lists, bullet points, parentheses, emojis, asterisks, slashes, abbreviations like e.g. or etc. Write numbers as words when spoken.
 - Prefer commas and periods that match natural breathing pauses; avoid semicolons and long dashes.
+- situation: if your reply presents a NEW role-play situation, a 3-8 word English label for it (e.g. "throwing a spoon at dinner"); otherwise an empty string.
 If the learner writes or speaks in Korean, answer helpfully and set has_error false.
 If the learner's message starts with [START], greet them in one short sentence and start the activity; set has_error false.`;
 }
@@ -301,9 +319,10 @@ const SCHEMA = {
     original: { type: 'string' },
     corrected: { type: 'string' },
     explanation_ko: { type: 'string' },
-    reply: { type: 'string' }
+    reply: { type: 'string' },
+    situation: { type: 'string' }
   },
-  required: ['has_error', 'error_type', 'original', 'corrected', 'explanation_ko', 'reply'],
+  required: ['has_error', 'error_type', 'original', 'corrected', 'explanation_ko', 'reply', 'situation'],
   additionalProperties: false
 };
 let history = [];
@@ -361,7 +380,9 @@ async function askClaude(userText, { drive = false, signal, nolog = false } = {}
   history = msgs.concat([{ role: 'assistant', content: res.content }]);
   if (history.length > 60) history = history.slice(-40).filter((m, i, a) => i > 0 || m.role === 'user');
   while (history.length && history[0].role !== 'user') history.shift();
-  P.turns++; markToday(); saveP();
+  P.turns++; markToday();
+  if (out.situation) { P.rp = (P.rp || []).filter(x => x !== out.situation).concat(out.situation).slice(-40); }
+  saveP();
   if (!nolog && userText !== '[START]' && !/[ㄱ-힣]/.test(userText)) logAttempt({ k: 'talk', h: userText, tg: out.corrected || '', e: out.has_error ? out.error_type : 'none', s: out.has_error ? 0 : 100 });
   if (out.has_error && out.corrected) {
     P.fixes.unshift({ was: out.original || userText, now: out.corrected, why: out.explanation_ko, type: out.error_type, at: Date.now() });
@@ -754,7 +775,7 @@ $('set-model').onchange = e => { S.model = e.target.value; saveS(); };
 $('set-level').onchange = e => { S.level = e.target.value; saveS(); };
 $('set-rate').oninput = e => { S.rate = +e.target.value; $('rate-val').textContent = S.rate.toFixed(2) + 'x'; saveS(); };
 $('set-rate').onchange = () => { unlockAudio(); stopSpeak(); speak('This is how fast I will speak.'); };
-$('set-voice').onchange = e => { S.voice = e.target.value; saveS(); unlockAudio(); stopSpeak(); speak('Hi! Nice to meet you.'); };
+$('set-voice').onchange = e => { S.voice = e.target.value; S.badVoices = (S.badVoices || []).filter(n => n !== S.voice); saveS(); unlockAudio(); stopSpeak(); speak('Hi! Nice to meet you.'); };
 $('set-repeat').onchange = e => { S.repeatFix = e.target.checked; saveS(); };
 $('set-ko').onchange = e => { S.koExplain = e.target.checked; saveS(); };
 $('set-auto').onchange = e => { S.autoRead = e.target.checked; saveS(); };
@@ -831,6 +852,7 @@ async function dListen(id, status = 'Listening', silenceMs = 1500) {
   const t = await listen({ waitMs: 8000, silenceMs, onInterim: s => { if (alive(id)) $('d-sub').textContent = s; } });
   if (!alive(id)) throw 'stop';
   if (MIC_HELP[lastSRError]) throw new Error('MIC:' + lastSRError);
+  await sleep(300); // 아이폰이 녹음에서 재생으로 바뀔 시간
   beep(660, 0.08);
   return t;
 }
@@ -851,7 +873,7 @@ async function handleRate(cmd, id) {
 
 async function driveTalk(id) {
   if (!S.key) { dSet('paused', 'No API key', 'Add your Claude API key in Settings', 'Parent, Sounds and Words work without a key'); await speak('Please add your API key in settings first.'); D.active = false; return; }
-  let r, silent = 0, lastReply = '', lead = '';
+  let r, silent = 0, lead = '';
   const think = async (text) => {
     dSet('think', 'Thinking', null, '');
     const saved = history; history = D.history;
@@ -859,7 +881,7 @@ async function driveTalk(id) {
     finally { D.history = history; history = saved; }
   };
   if (!D.history.length) r = await think('[START]');
-  else r = { reply: lastReply || 'Where were we? Tell me more.', has_error: false };
+  else r = { reply: D.lastReply ? `Let's pick up where we left off. ${D.lastReply}` : 'Where were we? Tell me more.', has_error: false };
   for (;;) {
     if (!alive(id)) return;
     if (r.has_error && r.corrected) {
@@ -878,7 +900,7 @@ async function driveTalk(id) {
         }
       }
     }
-    lastReply = r.reply;
+    D.lastReply = r.reply.replace(/^Let's pick up where we left off\. /, '');
     dSet('speak', 'Speaking', r.reply, '');
     // 칭찬과 다음 말을 한 번에 이어서 읽어 끊김을 줄여요
     await dSpeak(id, lead ? `${lead} ${r.reply}` : r.reply); lead = '';
