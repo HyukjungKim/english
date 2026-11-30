@@ -190,7 +190,10 @@
   <section class="group">
     <label class="field">
       <span>Claude API key</span>
-      <input id="set-key" type="password" placeholder="sk-ant-..." autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="composer-row">
+        <input id="set-key" class="masked" type="text" name="claude-api-key-field" placeholder="sk-ant-..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" style="flex:1">
+        <button type="button" class="soft" id="key-show" style="padding:0 14px;height:46px;background:var(--bg)">Show</button>
+      </div>
       <small class="key-state" id="key-state"></small>
       <small>Your key and progress are saved separately in each place you open the app (Home Screen icon, Safari, links in other apps). Always open Speak from the Home Screen icon.</small>
       <small>Needed for Talk and new phrases. It is saved only on this phone and is sent only to the Anthropic API.</small>

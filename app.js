@@ -374,7 +374,7 @@ function claudeErrorText(e) {
   const m = String(e?.message || e);
   if (m === 'NO_KEY') return 'Add your Claude API key in Settings first.';
   if (m === 'REFUSAL') return "I can't answer that. Let's talk about something else.";
-  if (/401|authentication/i.test(m)) return 'Your API key is not valid. Please check Settings.';
+  if (/401|authentication|x-api-key/i.test(m)) return `Your API key was rejected. Check that you pasted the whole key from platform.claude.com. (${(e?.status || '') + ' ' + (e?.error?.error?.message || m).slice(0, 90)})`;
   if (/429|rate/i.test(m)) return 'Too many requests. Please try again in a moment.';
   if (/credit|billing|402/i.test(m)) return 'Your API credit has run out.';
   if (/Failed to fetch|import|network|Load failed/i.test(m)) return 'Please check your internet connection.';
@@ -461,6 +461,7 @@ function drawMsg(kind, p) {
 }
 function renderTalk() {
   renderTopics();
+  if (S.key && chatLog.length && chatLog.every(m => m.kind === 'sys')) chatLog = [];
   chat.innerHTML = ''; chatLog.forEach(m => drawMsg(m.kind, m.payload));
   if (!chatLog.length) startTalk();
 }
@@ -703,11 +704,17 @@ function renderSettings() {
   loadVoices();
 }
 // 붙여넣는 순간 바로 저장 (화면을 그냥 나가도 남도록)
-$('set-key').oninput = $('set-key').onchange = e => { S.key = e.target.value.trim(); saveS(); renderKeyState(); };
+const cleanKey = v => String(v || '').replace(/[\s"'`\u200B-\u200D\uFEFF]/g, '');
+$('set-key').oninput = $('set-key').onchange = e => { S.key = cleanKey(e.target.value); saveS(); renderKeyState(); };
+$('key-show').onclick = () => { const i = $('set-key'); const on = i.classList.toggle('masked'); $('key-show').textContent = on ? 'Show' : 'Hide'; };
 function renderKeyState() {
   const el = $('key-state'); if (!el) return;
-  el.textContent = S.key ? `Saved (ends with …${S.key.slice(-4)})` : 'No key saved here yet';
-  el.className = 'key-state ' + (S.key ? 'ok' : '');
+  const k = S.key || '';
+  const looks = /^sk-ant-[A-Za-z0-9_-]{20,}$/.test(k);
+  el.textContent = !k ? 'No key saved here yet'
+    : looks ? `Saved · ${k.slice(0, 13)}…${k.slice(-4)} (${k.length} characters)`
+    : `This doesn't look like a Claude API key. It should start with "sk-ant-". Saved: ${k.slice(0, 4)}…${k.slice(-4)} (${k.length} characters)`;
+  el.className = 'key-state ' + (looks ? 'ok' : k ? 'bad' : '');
 }
 $('set-model').onchange = e => { S.model = e.target.value; saveS(); };
 $('set-level').onchange = e => { S.level = e.target.value; saveS(); };
@@ -746,7 +753,7 @@ $('child-say-chips').onclick = e => {
 };
 $('child-say-test').onclick = () => { unlockAudio(); stopSpeak(); const n = S.childSay || S.child || 'sweetie'; speak(`Good morning, ${n}! I love you, ${n}.`); };
 $('set-test').onclick = async () => {
-  S.key = $('set-key').value.trim(); saveS();
+  S.key = cleanKey($('set-key').value); saveS(); renderKeyState();
   const out = $('set-test-out'); out.textContent = 'Checking…';
   const saved = history; history = [];
   try { const r = await askClaude('I yesterday went to the park with my friend.', { nolog: true }); out.textContent = r.has_error ? `Connected · Example fix: ${r.corrected}` : 'Connected'; }

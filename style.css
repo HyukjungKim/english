@@ -306,3 +306,5 @@ button.stats{width:100%;text-align:left}
 .field .where{margin:2px 0}
 .key-state{font-weight:600}
 .key-state.ok{color:var(--green)}
+.masked{-webkit-text-security:disc;text-security:disc}
+.key-state.bad{color:var(--red)}
