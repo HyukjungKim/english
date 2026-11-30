@@ -705,10 +705,18 @@ function renderSettings() {
 }
 // 붙여넣는 순간 바로 저장 (화면을 그냥 나가도 남도록)
 const cleanKey = v => String(v || '').replace(/[\s"'`\u200B-\u200D\uFEFF]/g, '');
-$('set-key').oninput = $('set-key').onchange = e => { S.key = cleanKey(e.target.value); saveS(); renderKeyState(); };
+const isKey = k => /^sk-ant-[A-Za-z0-9_-]{20,}$/.test(k);
+// 자동 완성 등으로 키가 아닌 값이 들어와도, 이미 저장된 올바른 키를 덮어쓰지 않아요
+function setKeyFrom(v) {
+  const k = cleanKey(v);
+  if (k && !isKey(k) && isKey(S.key)) { renderKeyState(`Not saved: that doesn't look like a Claude API key. Your saved key (…${S.key.slice(-4)}) is kept.`); return false; }
+  S.key = k; saveS(); renderKeyState(); return true;
+}
+$('set-key').oninput = $('set-key').onchange = e => setKeyFrom(e.target.value);
 $('key-show').onclick = () => { const i = $('set-key'); const on = i.classList.toggle('masked'); $('key-show').textContent = on ? 'Show' : 'Hide'; };
-function renderKeyState() {
+function renderKeyState(warn) {
   const el = $('key-state'); if (!el) return;
+  if (warn) { el.textContent = warn; el.className = 'key-state bad'; return; }
   const k = S.key || '';
   const looks = /^sk-ant-[A-Za-z0-9_-]{20,}$/.test(k);
   el.textContent = !k ? 'No key saved here yet'
@@ -753,7 +761,7 @@ $('child-say-chips').onclick = e => {
 };
 $('child-say-test').onclick = () => { unlockAudio(); stopSpeak(); const n = S.childSay || S.child || 'sweetie'; speak(`Good morning, ${n}! I love you, ${n}.`); };
 $('set-test').onclick = async () => {
-  S.key = cleanKey($('set-key').value); saveS(); renderKeyState();
+  if (!setKeyFrom($('set-key').value)) $('set-key').value = S.key;
   const out = $('set-test-out'); out.textContent = 'Checking…';
   const saved = history; history = [];
   try { const r = await askClaude('I yesterday went to the park with my friend.', { nolog: true }); out.textContent = r.has_error ? `Connected · Example fix: ${r.corrected}` : 'Connected'; }
