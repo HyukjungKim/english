@@ -28,10 +28,6 @@
     </button>
   </header>
 
-  <section class="where" id="home-where" hidden>
-    <b>You're in a browser, not the Home Screen app</b>
-    <span>Your API key and progress are saved separately for each place you open the app. To keep everything in one place, always open Speak from its Home Screen icon. If it isn't there yet: Share → Add to Home Screen.</span>
-  </section>
   <section class="kid" id="kid" hidden></section>
 
   <button class="drive-card" id="open-drive">
@@ -194,9 +190,9 @@
   <section class="group">
     <label class="field">
       <span>Claude API key</span>
-      <div class="where" id="where" hidden><b>Opened in a browser</b><span>A key saved here won't appear in the Home Screen app. Enter it in the app you open every day.</span></div>
       <input id="set-key" type="password" placeholder="sk-ant-..." autocomplete="off" autocapitalize="off" spellcheck="false">
       <small class="key-state" id="key-state"></small>
+      <small>Your key and progress are saved separately in each place you open the app (Home Screen icon, Safari, links in other apps). Always open Speak from the Home Screen icon.</small>
       <small>Needed for Talk and new phrases. It is saved only on this phone and is sent only to the Anthropic API.</small>
     </label>
     <label class="field">

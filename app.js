@@ -693,7 +693,7 @@ $('word-mic').onclick = async () => {
 
 /* ───────── 설정 ───────── */
 function renderSettings() {
-  renderKeyState(); $('where').hidden = isHomeApp || !isIOS;
+  renderKeyState();
   $('set-credit').value = S.credit || ''; renderCredit();
   $('set-born').value = S.born || ''; $('set-child').value = S.child || ''; $('set-child-say').value = S.childSay || ''; $('set-child-ko').value = S.childKo || '';
   renderSayChips();
@@ -706,7 +706,7 @@ function renderSettings() {
 $('set-key').oninput = $('set-key').onchange = e => { S.key = e.target.value.trim(); saveS(); renderKeyState(); };
 function renderKeyState() {
   const el = $('key-state'); if (!el) return;
-  el.textContent = S.key ? `Saved on this ${isHomeApp ? 'Home Screen app' : 'browser'} (ends with …${S.key.slice(-4)})` : 'No key saved here yet';
+  el.textContent = S.key ? `Saved (ends with …${S.key.slice(-4)})` : 'No key saved here yet';
   el.className = 'key-state ' + (S.key ? 'ok' : '');
 }
 $('set-model').onchange = e => { S.model = e.target.value; saveS(); };
@@ -1313,10 +1313,7 @@ $('st-range').onclick = e => { const b = e.target.closest('[data-r]'); if (!b) r
 
 /* ───────── 어디서 열었는지 ───────── */
 // 아이폰은 홈 화면 앱, Safari, 다른 앱 안의 브라우저가 저장 공간을 따로 써요.
-const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const isHomeApp = !!navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 try { navigator.storage?.persist?.(); } catch {}
-$('home-where').hidden = isHomeApp || !isIOS;
 
 /* ───────── 새 버전 자동 적용 ───────── */
 // 홈 화면 앱은 예전 파일을 오래 들고 있어서, 열 때마다 서버의 버전과 비교해 다르면 새로 불러와요.
