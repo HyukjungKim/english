@@ -151,45 +151,60 @@ function logAttempt(e) {
   P.log.push(rec); if (P.log.length > 4000) P.log.splice(0, P.log.length - 4000);
   saveP();
 }
-function listen({ maxMs = 20000, waitMs = 9000, silenceMs = 1600, onInterim } = {}) {
+// 문장이 아직 이어질 것 같은 끝말 (이 단어로 끝나면 조금 더 기다려요)
+const CONT_WORDS = new Set('and but so or because if when then the a an to of with for in on at my your his her our their this that is are was were be i you we he she it they um uh like just very really not can could would should will'.split(' '));
+function listen({ maxMs = 30000, waitMs = 9000, silenceMs = 1600, onInterim } = {}) {
   lastSRError = null;
   return new Promise(resolve => {
     if (!SR) { toast("This browser doesn't support speech recognition. Please open the app in Safari."); return resolve(''); }
-    const rec = new SR();
-    activeRec = rec;
-    rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
-    let text = '', last = '', ended = false, silenceT = null;
+    let done = '', cur = '', ended = false, silenceT = null, rec = null;
     const t0 = performance.now(); let tFirst = 0, tLast = 0;
+    const full = () => (done + ' ' + cur).replace(/\s+/g, ' ').trim();
+    // 잠깐 멈춤이 아니라 정말 말을 마쳤는지: 끝 단어가 이어지는 말이면 더 오래 기다려요
+    const quietNeeded = () => { const w = toks(full()).pop(); return w && CONT_WORDS.has(w) ? silenceMs * 1.8 : silenceMs; };
     const finish = () => {
       if (ended) return; ended = true;
       // 말하기 전 걸린 시간(삐 소리 뒤 첫 소리까지)과 말한 시간
       lastListen = tFirst ? { l: Math.round(tFirst - t0), d: tLast - tFirst > 250 ? Math.round(tLast - tFirst) : null } : null;
       clearTimeout(silenceT); clearTimeout(waitT); clearTimeout(maxT);
-      try { rec.stop(); } catch {}
-      if (activeRec === rec) activeRec = null;
-      resolve((text || last).trim());
+      try { rec && rec.stop(); } catch {}
+      if (activeRec === handle) activeRec = null;
+      resolve(full());
     };
-    const waitT = setTimeout(() => { if (!last) finish(); }, waitMs);
+    const handle = { stop: finish, cancel: () => { done = ''; cur = ''; finish(); } };
+    activeRec = handle;
+    const waitT = setTimeout(() => { if (!full()) finish(); }, waitMs);
     const maxT = setTimeout(finish, maxMs);
-    rec.onresult = e => {
-      let fin = '', interim = '';
-      for (let i = 0; i < e.results.length; i++) {
-        const r = e.results[i];
-        if (r.isFinal) fin += r[0].transcript + ' '; else interim += r[0].transcript;
-      }
-      text = fin; last = (fin + interim).trim();
-      const now = performance.now(); if (!tFirst) tFirst = now; tLast = now;
-      onInterim?.(last);
-      clearTimeout(silenceT); silenceT = setTimeout(finish, silenceMs);
+    const armSilence = () => { clearTimeout(silenceT); silenceT = setTimeout(finish, quietNeeded()); };
+    const startRec = () => {
+      if (ended) return;
+      rec = new SR();
+      rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
+      rec.onresult = e => {
+        let txt = '';
+        for (let i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript + (e.results[i].isFinal ? ' ' : '');
+        cur = txt.trim();
+        const now = performance.now(); if (!tFirst) tFirst = now; tLast = now;
+        onInterim?.(full());
+        armSilence();
+      };
+      rec.onerror = e => {
+        if (e.error === 'no-speech' || e.error === 'aborted') return; // 조용했을 뿐: onend에서 다시 들어요
+        lastSRError = e.error;
+        if (MIC_HELP[e.error]) toast(MIC_HELP[e.error], 6000);
+        finish();
+      };
+      // 아이폰은 말이 잠깐 끊기면 인식을 스스로 끝내요. 아직 말하는 중이면 이어서 다시 들어요.
+      rec.onend = () => {
+        if (ended) return;
+        done = full(); cur = '';
+        const now = performance.now();
+        const keepGoing = now - t0 < maxMs && (tFirst ? now - tLast < quietNeeded() : now - t0 < waitMs);
+        if (keepGoing) setTimeout(startRec, 50); else finish();
+      };
+      try { rec.start(); } catch { finish(); }
     };
-    rec.onerror = e => {
-      lastSRError = e.error;
-      if (MIC_HELP[e.error]) toast(MIC_HELP[e.error], 6000);
-      finish();
-    };
-    rec.onend = finish;
-    rec.cancel = () => { text = ''; last = ''; finish(); };
-    try { rec.start(); } catch { finish(); }
+    startRec();
   });
 }
 function stopListen(cancel) { if (activeRec) { cancel ? activeRec.cancel() : activeRec.stop(); } }
@@ -248,7 +263,8 @@ const LEVEL = {
 function topicPrompt(drive) {
   const t = (TOPICS.find(t => t[0] === S.topic) || TOPICS[0]);
   const kid = S.child ? `the child (call them "${S.child}")` : 'the child';
-  if (t[0] === 'dad') return `Activity: PARENT ROLE-PLAY. Each turn, describe ONE short, concrete everyday situation with ${kid} in simple English (e.g. "Your little one just threw the spoon on the floor." or "It's bedtime, but your child wants to keep playing."), then ask "What would you say?". Rotate through meals, sleep, bath, play, going out, feelings, safety, discipline, praise and comforting. Pick situations that fit the child's age. When the learner answers, judge it as something a warm, native-speaking parent would really say to a toddler: correct real mistakes (especially word order) in the JSON fields, and in "reply" first give a short, natural toddler-friendly way to say it (start with "You could also say: ..." only if theirs could be more natural or simpler), then present the next situation.`;
+  if (t[0] === 'dad') return `Activity: PARENT ROLE-PLAY. Each turn, describe ONE short, concrete everyday situation with ${kid} in simple English (e.g. "Your little one just threw the spoon on the floor." or "It's bedtime, but your child wants to keep playing."), then ask "What would you say?". Rotate through meals, sleep, bath, play, going out, feelings, safety, discipline, praise and comforting. Pick situations that fit the child's age. IMPORTANT: every answer from the learner is what they would say TO THEIR CHILD in that situation. It is never addressed to you, even when it is a question like "Are you okay?" or "Are you feeling good?". Never answer it as if it were said to you, and never reply "I'm good, thank you".
+For each answer: correct real language mistakes (especially word order) in the JSON fields. Then in "reply": (1) one short comment on whether it fits the situation and the goal (for example, stopping the behavior, naming the feeling, setting a gentle limit), (2) if it could be better for this situation, give one natural phrase a native parent would actually say, starting with "You could say:", (3) then present the next situation and ask "What would you say?".`;
   if (t[0] === 'coach') return `Activity: PARENT COACH. The learner will often ask, in Korean or English, how to say something to ${kid} (e.g. "이거 만지지 마 영어로?"). In "reply", give 1-2 short, natural phrases a native-speaking parent actually uses with a toddler, then invite them to say it out loud ("Try saying it."). If they say a phrase, check it and suggest the most natural version. If they don't ask anything, suggest a useful everyday phrase for parenting and ask them to repeat it.`;
   return `Topic: ${t[2]}.`;
 }
@@ -808,11 +824,11 @@ async function dSpeak(id, text, opt = {}) {
   await speak(text, opt);
   if (!alive(id)) throw 'stop';
 }
-async function dListen(id, status = 'Listening') {
+async function dListen(id, status = 'Listening', silenceMs = 1500) {
   if (!alive(id)) throw 'stop';
   beep(880, 0.1); await sleep(180);
   dSet('listen', status);
-  const t = await listen({ waitMs: 8000, silenceMs: 1500, onInterim: s => { if (alive(id)) $('d-sub').textContent = s; } });
+  const t = await listen({ waitMs: 8000, silenceMs, onInterim: s => { if (alive(id)) $('d-sub').textContent = s; } });
   if (!alive(id)) throw 'stop';
   if (MIC_HELP[lastSRError]) throw new Error('MIC:' + lastSRError);
   beep(660, 0.08);
@@ -868,7 +884,7 @@ async function driveTalk(id) {
     await dSpeak(id, lead ? `${lead} ${r.reply}` : r.reply); lead = '';
     let heard = '';
     for (;;) {
-      heard = await dListen(id);
+      heard = await dListen(id, 'Listening', 2400);
       if (!heard) {
         silent++;
         if (silent >= 2) { await dSpeak(id, "I'll wait. Tap the screen when you're ready."); dPause(); return; }
