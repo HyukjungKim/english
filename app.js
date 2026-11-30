@@ -5,9 +5,9 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('eng.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('eng.' + k, JSON.stringify(v)); } catch {} }
 };
-const S = Object.assign({ key: '', model: 'claude-opus-5-5', level: 'intermediate', rate: 0.95, voice: '', repeatFix: true, koExplain: true, autoRead: true, topic: 'dad', born: '', child: '', saySrc: 'p:all', soundId: 'r' }, store.get('settings', {}));
-const P = Object.assign({ words: {}, phrases: {}, sounds: {}, fixes: [], days: [], said: 0, perfect: 0, turns: 0 }, store.get('progress', {}));
-P.phrases = P.phrases || {}; P.sounds = P.sounds || {};
+const S = Object.assign({ key: '', model: 'claude-haiku-5-5', level: 'intermediate', rate: 1, voice: '', repeatFix: true, koExplain: true, autoRead: true, topic: 'dad', born: '', child: '', saySrc: 'p:all', soundId: 'r' }, store.get('settings', {}));
+const P = Object.assign({ words: {}, phrases: {}, sounds: {}, custom: [], fixes: [], days: [], said: 0, perfect: 0, turns: 0 }, store.get('progress', {}));
+P.phrases = P.phrases || {}; P.sounds = P.sounds || {}; P.custom = P.custom || [];
 function childMonths() {
   const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(S.born || ''); if (!m) return null;
   const now = new Date(); let n = (now.getFullYear() - +m[1]) * 12 + (now.getMonth() + 1 - +m[2]);
@@ -21,7 +21,11 @@ function ageText() {
 // 표현 속 'sweetie'를 아이 이름으로 바꿔서 연습
 const nameIt = en => S.child ? en.replace(/\bsweetie\b/g, S.child) : en;
 const catPhrases = c => c[2].map(p => [nameIt(p[0]), p[1], c[1]]);
-let ALL_PHRASES = PARENT.flatMap(catPhrases);
+let ALL_PHRASES;
+// 기본 표현 + Claude가 만들어 준 새 표현
+const customPhrases = () => P.custom.map(p => [nameIt(p[0]), p[1], p[2] || '새 표현']);
+function rebuildPhrases() { ALL_PHRASES = PARENT.flatMap(catPhrases).concat(customPhrases()); }
+rebuildPhrases();
 const saveS = () => store.set('settings', S);
 const saveP = () => store.set('progress', P);
 const $ = (id) => document.getElementById(id);
@@ -71,7 +75,16 @@ function pickVoice(lang) {
 }
 if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; }
 
+function speechText(t) {
+  return String(t || '')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
+    .replace(/[*_#`~<>\[\]{}|]/g, '')
+    .replace(/\s*[—–]\s*/g, ', ').replace(/;/g, ',')
+    .replace(/\be\.g\./gi, 'for example').replace(/\betc\./gi, 'and so on')
+    .replace(/\s+/g, ' ').trim();
+}
 function speak(text, { lang = 'en', rate } = {}) {
+  text = speechText(text);
   return new Promise(resolve => {
     if (!synth || !text) return resolve();
     const u = new SpeechSynthesisUtterance(text);
@@ -221,6 +234,12 @@ Fill the JSON fields:
 - corrected: the most natural corrected version of their whole line (same meaning). Empty string if no error.
 - explanation_ko: if has_error, ONE short Korean sentence explaining the fix (e.g. "부사 yesterday는 문장 끝에 와요."). Empty string otherwise.
 - reply: your natural conversational response in English to what they meant. Do not repeat the correction inside reply.
+
+The reply and corrected text are READ ALOUD by a text-to-speech voice, so write the way people actually talk, not the way they write:
+- Use contractions (I'm, you're, it's, let's, don't) and short, flowing sentences joined with and, so, but.
+- Open naturally with a short reaction when it fits ("Oh, nice!", "Aw, that's sweet.", "Hmm, good question.", "Ha, I love that.").
+- No lists, bullet points, parentheses, emojis, asterisks, slashes, abbreviations like e.g. or etc. Write numbers as words when spoken.
+- Prefer commas and periods that match natural breathing pauses; avoid semicolons and long dashes.
 If the learner writes or speaks in Korean, answer helpfully and set has_error false.
 If the learner's message starts with [START], greet them in one short sentence and start the activity; set has_error false.`;
 }
@@ -238,16 +257,9 @@ const SCHEMA = {
   additionalProperties: false
 };
 let history = [];
-async function askClaude(userText, { drive = false, signal } = {}) {
+async function callClaude({ system, messages, schema, maxTokens = 4000, signal }) {
   const c = await getClient();
-  const msgs = history.concat([{ role: 'user', content: userText }]);
-  const params = {
-    model: S.model,
-    max_tokens: 4000,
-    system: systemPrompt(drive),
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
-    messages: msgs
-  };
+  const params = { model: S.model, max_tokens: maxTokens, system, output_config: { effort: 'low', format: { type: 'json_schema', schema } }, messages };
   let res;
   if (S.model === 'claude-haiku-5-5') {
     res = await c.messages.create(params, { signal });
@@ -256,7 +268,11 @@ async function askClaude(userText, { drive = false, signal } = {}) {
     res = await c.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal });
   }
   if (res.stop_reason === 'refusal') throw new Error('REFUSAL');
-  const txt = (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+  return { res, txt: (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('') };
+}
+async function askClaude(userText, { drive = false, signal } = {}) {
+  const msgs = history.concat([{ role: 'user', content: userText }]);
+  const { res, txt } = await callClaude({ system: systemPrompt(drive), messages: msgs, schema: SCHEMA, signal });
   let out;
   try { out = JSON.parse(txt); } catch { out = { has_error: false, error_type: 'none', original: userText, corrected: '', explanation_ko: '', reply: txt || 'Sorry, could you say that again?' }; }
   history = msgs.concat([{ role: 'assistant', content: res.content }]);
@@ -268,6 +284,32 @@ async function askClaude(userText, { drive = false, signal } = {}) {
     P.fixes = P.fixes.slice(0, 200); saveP();
   }
   return out;
+}
+const CAT_NAMES = PARENT.map(c => c[1]);
+const NEW_SCHEMA = {
+  type: 'object',
+  properties: { phrases: { type: 'array', items: { type: 'object', properties: { en: { type: 'string' }, ko: { type: 'string' }, category: { type: 'string', enum: CAT_NAMES } }, required: ['en', 'ko', 'category'], additionalProperties: false } } },
+  required: ['phrases'], additionalProperties: false
+};
+let generating = null;
+async function generatePhrases(n = 10) {
+  if (generating) return generating;
+  generating = (async () => {
+    const months = childMonths();
+    const known = PARENT.flatMap(c => c[2].map(p => p[0])).concat(P.custom.map(p => p[0]));
+    const { txt } = await callClaude({
+      schema: NEW_SCHEMA, maxTokens: 3000,
+      system: `You write short English phrases that a loving, native-speaking parent says to their toddler in everyday life. The Korean parent will memorize them to speak only English to their child.${months != null ? ` The child is ${months} months old: match what is natural to say at this age, and as the child grows include slightly richer sentences (choices, explanations, feelings, simple why/because).` : ''}
+Rules: natural spoken American English, 2-12 words, warm and simple, contractions welcome. Use "sweetie" when addressing the child by name. Mix different situations (use the given categories). Give a natural Korean translation in casual parent speech (반말). Never repeat or lightly rephrase a phrase from the known list.`,
+      messages: [{ role: 'user', content: `Write ${n} NEW phrases. Already known (do not repeat):\n${known.join('\n')}` }]
+    });
+    const out = JSON.parse(txt).phrases || [];
+    const seen = new Set(known.map(x => x.toLowerCase()));
+    const fresh = out.filter(p => p.en && p.ko && !seen.has(p.en.toLowerCase())).map(p => [p.en.trim(), p.ko.trim(), p.category]);
+    P.custom = P.custom.concat(fresh).slice(-1000); saveP(); rebuildPhrases();
+    return fresh.length;
+  })();
+  try { return await generating; } finally { generating = null; }
 }
 function claudeErrorText(e) {
   const m = String(e?.message || e);
@@ -417,10 +459,11 @@ function renderTodayCard() {
 }
 
 /* ───────── 따라 말하기: 육아 표현 / 기본 문장 / 내 실수 ───────── */
-const SAY_SOURCES = [['p:all', '육아 전체']].concat(PARENT.map(c => ['p:' + c[0], c[1]]), [['base', '일상 회화'], ['fix', '내 실수 문장']]);
+const SAY_SOURCES = [['p:all', '육아 전체'], ['new', '새 표현']].concat(PARENT.map(c => ['p:' + c[0], c[1]]), [['base', '일상 회화'], ['fix', '내 실수 문장']]);
 function sayList(src = S.saySrc) {
   if (src === 'fix') return P.fixes.map(f => [f.now, f.was ? '내가 말한 문장: ' + f.was : '']);
   if (src === 'base') return SENTENCES;
+  if (src === 'new') return customPhrases().reverse();
   if (src === 'p:all') return ALL_PHRASES;
   const c = PARENT.find(c => 'p:' + c[0] === src);
   return c ? catPhrases(c) : ALL_PHRASES;
@@ -432,7 +475,13 @@ function renderSay() {
   $('say-src').querySelector('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   const list = sayList();
   $('say-score').hidden = true; $('say-heard').textContent = '';
-  if (!list.length) { $('say-en').textContent = '아직 고친 문장이 없어요'; $('say-ko').textContent = '대화하다 틀린 문장이 여기로 모여요'; $('say-count').textContent = ''; return; }
+  $('say-more').hidden = S.saySrc !== 'new';
+  if (!list.length) {
+    const isNew = S.saySrc === 'new';
+    $('say-en').textContent = isNew ? '새 표현을 받아보세요' : '아직 고친 문장이 없어요';
+    $('say-ko').textContent = isNew ? '아이 나이에 맞춰 Claude가 매번 새 표현을 만들어줘요' : '대화하다 틀린 문장이 여기로 모여요';
+    $('say-count').textContent = ''; return;
+  }
   sayIdx = ((sayIdx % list.length) + list.length) % list.length;
   const [en, ko] = list[sayIdx];
   $('say-en').textContent = en; $('say-ko').textContent = ko;
@@ -440,6 +489,13 @@ function renderSay() {
 }
 $('say-src').onclick = e => { const b = e.target.closest('[data-src]'); if (!b) return; S.saySrc = b.dataset.src; saveS(); sayIdx = sayIdxs[S.saySrc] || 0; renderSay(); };
 const curSay = () => sayList()[sayIdx]?.[0] || '';
+$('say-more').onclick = async () => {
+  const b = $('say-more'); if (b.disabled) return;
+  b.disabled = true; b.textContent = '만드는 중…';
+  try { const n = await generatePhrases(10); toast(`새 표현 ${n}개가 생겼어요`); sayIdx = 0; sayIdxs.new = 0; renderSay(); }
+  catch (e) { toast(claudeErrorText(e), 3500); }
+  b.disabled = false; b.textContent = '새 표현 10개 더 받기';
+};
 $('say-listen').onclick = () => { unlockAudio(); stopSpeak(); speak(curSay()); };
 $('say-slow').onclick = () => { unlockAudio(); stopSpeak(); speak(curSay(), { rate: Math.max(0.5, S.rate - 0.3) }); };
 $('say-next').onclick = () => { sayIdx++; sayIdxs[S.saySrc] = sayIdx; store.set('sayIdxs', sayIdxs); renderSay(); };
@@ -451,7 +507,7 @@ $('say-mic').onclick = async () => {
   const g = grade(target, t);
   $('say-en').innerHTML = g.html; $('say-heard').textContent = '들린 말: ' + t;
   scoreBadge($('say-score'), g.score);
-  if (S.saySrc.startsWith('p:')) ratePhrase(target, g.score >= 85);
+  if (S.saySrc.startsWith('p:') || S.saySrc === 'new') ratePhrase(target, g.score >= 85);
   P.said++; if (g.score >= 90) P.perfect++; markToday(); saveP();
   beep(g.score >= 90 ? 1046 : 440, 0.15);
 };
@@ -590,7 +646,7 @@ $('set-repeat').onchange = e => { S.repeatFix = e.target.checked; saveS(); };
 $('set-ko').onchange = e => { S.koExplain = e.target.checked; saveS(); };
 $('set-auto').onchange = e => { S.autoRead = e.target.checked; saveS(); };
 $('set-born').onchange = e => { S.born = e.target.value; saveS(); };
-$('set-child').onchange = e => { S.child = e.target.value.trim().slice(0, 30); saveS(); ALL_PHRASES = PARENT.flatMap(catPhrases); };
+$('set-child').onchange = e => { S.child = e.target.value.trim().slice(0, 30); saveS(); rebuildPhrases(); };
 $('set-test').onclick = async () => {
   S.key = $('set-key').value.trim(); saveS();
   const out = $('set-test-out'); out.textContent = '확인 중…';
@@ -699,11 +755,23 @@ async function driveTalk(id) {
 }
 
 async function driveSay(id) {
+  let genTried = false;
   // 육아 표현: 처음 보는 표현은 듣고 따라 하기, 본 적 있는 표현은 한국어만 듣고 영어로 떠올리기
   let last = '';
   for (;;) {
     const src = S.saySrc === 'base' || S.saySrc === 'fix' ? 'p:all' : S.saySrc;
+    // 'new'를 골랐으면 새 표현만, 아니면 고른 상황(+ 새 표현은 '육아 전체'에 포함)
     const pool = (P.fixes.length ? P.fixes.slice(0, 10).filter(f => (Date.now() - f.at) < 7 * DAY).map(f => [f.now, '', '내 실수']) : []).concat(sayList(src));
+    const now = Date.now();
+    const exhausted = !pool.some(p => !P.phrases[p[0]] || (phraseState(p[0]).box > 0 && phraseState(p[0]).due <= now));
+    if (exhausted && S.key && !genTried) {
+      genTried = true;
+      dSet('think', '새 표현 만드는 중', null, '');
+      await dSpeak(id, 'Great work. Let me find some new phrases for you.');
+      try { if (await generatePhrases(10)) genTried = false; } catch {}
+      if (!alive(id)) return;
+      continue;
+    }
     const p = nextPhrase(pool, last); last = p[0];
     const [en, ko, cat] = p;
     const seen = phraseState(en).box > 0 && ko;
