@@ -292,3 +292,6 @@ button.stats{width:100%;text-align:left}
 .hm i.sel{outline:2px solid var(--ink);outline-offset:1px}
 .hm-legend{display:flex;align-items:center;justify-content:flex-end;gap:4px;font-size:11px;color:var(--faint)}
 .hm-legend i{width:11px}
+.credit{background:var(--bg);border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:2px;margin-bottom:4px}
+.credit b{font-size:22px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.credit span{font-size:13px;color:var(--sub)}

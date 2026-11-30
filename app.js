@@ -282,6 +282,38 @@ const SCHEMA = {
   additionalProperties: false
 };
 let history = [];
+/* ───────── API 사용량과 남은 크레딧 (추정) ───────── */
+// 1백만 토큰당 달러 [입력, 출력]. 생각(thinking) 토큰도 출력에 포함돼요.
+const PRICE = { 'claude-haiku-5-5': [0.10, 0.50], 'claude-sonnet-5-5': [2, 10], 'claude-opus-5-5': [4, 20], 'claude-sonnet-5': [2, 10], 'claude-opus-5': [5, 25], 'claude-opus-4-8': [5, 25] };
+const USD_KRW = 1400;
+P.spend = P.spend || {};
+function trackUsage(res) {
+  const u = res?.usage; if (!u) return;
+  const model = String(res.model || S.model).replace(/-\d{8}$/, '');
+  const pr = PRICE[model] || PRICE[S.model] || [4, 20];
+  const inTok = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) * 1.25 + (u.cache_read_input_tokens || 0) * 0.1;
+  const cost = (inTok * pr[0] + (u.output_tokens || 0) * pr[1]) / 1e6;
+  const k = dayKey(Date.now()), d = P.spend[k] || (P.spend[k] = { c: 0, n: 0 });
+  d.c += cost; d.n++; saveP();
+}
+function spentSince(ts) {
+  const from = new Date(ts || 0); from.setHours(0, 0, 0, 0);
+  return Object.entries(P.spend).reduce((a, [k, v]) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d) >= from ? { c: a.c + v.c, n: a.n + v.n } : a; }, { c: 0, n: 0 });
+}
+const usd = c => c < 0.01 && c > 0 ? '$' + c.toFixed(4) : '$' + c.toFixed(2);
+const krw = c => '약 ' + Math.round(c * USD_KRW).toLocaleString() + '원';
+function creditInfo() {
+  const sp = spentSince(S.creditSince);
+  const per = sp.n ? sp.c / sp.n : null;
+  const left = S.credit ? Math.max(0, S.credit - sp.c) : null;
+  return { spent: sp.c, calls: sp.n, per, left, callsLeft: left != null && per ? Math.floor(left / per) : null };
+}
+function renderCredit() {
+  const c = creditInfo(), el = $('credit-box'); if (!el) return;
+  el.innerHTML = S.credit
+    ? `<b>${usd(c.left)} 남음</b><span>${krw(c.left)} · 충전 ${usd(S.credit)} 중 ${usd(c.spent)} 사용</span>${c.callsLeft != null ? `<span>지금 속도면 대화 약 ${c.callsLeft.toLocaleString()}번 더 할 수 있어요</span>` : ''}`
+    : `<b>${usd(c.spent)} 사용</b><span>충전한 금액을 넣으면 남은 금액을 계산해드려요</span>`;
+}
 async function callClaude({ system, messages, schema, maxTokens = 4000, signal }) {
   const c = await getClient();
   const params = { model: S.model, max_tokens: maxTokens, system, output_config: { effort: 'low', format: { type: 'json_schema', schema } }, messages };
@@ -292,6 +324,7 @@ async function callClaude({ system, messages, schema, maxTokens = 4000, signal }
     // 정책상 거절되면 서버가 자동으로 대체 모델로 다시 시도
     res = await c.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal });
   }
+  trackUsage(res);
   if (res.stop_reason === 'refusal') throw new Error('REFUSAL');
   return { res, txt: (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('') };
 }
@@ -659,6 +692,7 @@ $('word-mic').onclick = async () => {
 
 /* ───────── 설정 ───────── */
 function renderSettings() {
+  $('set-credit').value = S.credit || ''; renderCredit();
   $('set-born').value = S.born || ''; $('set-child').value = S.child || ''; $('set-child-say').value = S.childSay || ''; $('set-child-ko').value = S.childKo || '';
   renderSayChips();
   $('set-key').value = S.key; $('set-model').value = S.model; $('set-level').value = S.level;
@@ -675,6 +709,11 @@ $('set-voice').onchange = e => { S.voice = e.target.value; saveS(); unlockAudio(
 $('set-repeat').onchange = e => { S.repeatFix = e.target.checked; saveS(); };
 $('set-ko').onchange = e => { S.koExplain = e.target.checked; saveS(); };
 $('set-auto').onchange = e => { S.autoRead = e.target.checked; saveS(); };
+$('set-credit').onchange = e => {
+  const v = parseFloat(String(e.target.value).replace(/[^0-9.]/g, ''));
+  S.credit = v > 0 ? v : 0; S.creditSince = Date.now(); saveS(); renderCredit();
+  toast(S.credit ? `오늘부터 ${usd(S.credit)} 기준으로 계산해요` : '남은 금액 계산을 껐어요');
+};
 $('set-born').onchange = e => { S.born = e.target.value; saveS(); };
 $('set-child').onchange = e => { S.child = e.target.value.trim().slice(0, 30); saveS(); rebuildPhrases(); renderSayChips(); };
 $('set-child-say').onchange = e => { S.childSay = e.target.value.trim().slice(0, 40); saveS(); renderSayChips(); };
@@ -1239,6 +1278,12 @@ function renderStats() {
   }
   const logDays = new Set(all.map(x => dayKey(x.t))); let run = 0;
   for (let d = new Date(today0); ; d.setDate(d.getDate() - 1)) { if (logDays.has(dayKey(d))) run++; else if (run || dayKey(d) !== dayKey(today0)) break; }
+  if (!stDemo && Object.keys(P.spend).length) {
+    const cost = days.map(d => (P.spend[dayKey(d)] || {}).c || null), ci = creditInfo();
+    const tot = cost.reduce((a, v) => a + (v || 0), 0);
+    parts.push(card('API 사용 금액', `${usd(tot)} · ${krw(tot)}`, barChart(cost.map(v => v || 0), days.map(dLabel), { fmt: v => usd(v), every }) +
+      (ci.left != null ? `<p class="st-note">충전 금액 기준 남은 금액 <b>${usd(ci.left)}</b> (${krw(ci.left)})</p>` : ''), '이 폰에서 쓴 만큼을 앱이 계산한 추정치예요'));
+  }
   parts.push(card('연습 달력', `연속 ${run}일`, `<div class="hm">${cells.join('')}</div><div class="hm-legend"><span>적음</span>${[0, 1, 2, 3, 4].map(l => `<i class="hm${l}"></i>`).join('')}<span>많음</span></div>`, '최근 12주'));
 
   body.innerHTML = parts.join('');
