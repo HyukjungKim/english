@@ -300,3 +300,9 @@ button.stats{width:100%;text-align:left}
 .links a:active{opacity:.6}
 .kid-dday small{font-size:12px;color:var(--pink);opacity:.8;margin-top:-2px}
 .kid-dday span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.where{background:var(--orange-soft);border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:4px}
+.where b{color:var(--orange);font-size:15px}
+.where span{font-size:14px;line-height:1.45;color:var(--ink);font-weight:400}
+.field .where{margin:2px 0}
+.key-state{font-weight:600}
+.key-state.ok{color:var(--green)}

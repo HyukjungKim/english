@@ -3,7 +3,7 @@
 /* ───────── 저장소 ───────── */
 const store = {
   get(k, d) { try { const v = localStorage.getItem('eng.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('eng.' + k, JSON.stringify(v)); } catch {} }
+  set(k, v) { try { localStorage.setItem('eng.' + k, JSON.stringify(v)); return true; } catch { if (!store.warned) { store.warned = true; setTimeout(() => toast("Couldn't save on this device. Private Browsing may be on.", 4500), 0); } return false; } }
 };
 const S = Object.assign({ key: '', model: 'claude-haiku-5-5', level: 'intermediate', rate: 1, voice: '', repeatFix: true, koExplain: true, autoRead: true, topic: 'dad', born: '', child: '', saySrc: 'p:all', soundId: 'r' }, store.get('settings', {}));
 const P = Object.assign({ words: {}, phrases: {}, sounds: {}, custom: [], log: [], fixes: [], days: [], said: 0, perfect: 0, turns: 0 }, store.get('progress', {}));
@@ -693,6 +693,7 @@ $('word-mic').onclick = async () => {
 
 /* ───────── 설정 ───────── */
 function renderSettings() {
+  renderKeyState(); $('where').hidden = isHomeApp || !isIOS;
   $('set-credit').value = S.credit || ''; renderCredit();
   $('set-born').value = S.born || ''; $('set-child').value = S.child || ''; $('set-child-say').value = S.childSay || ''; $('set-child-ko').value = S.childKo || '';
   renderSayChips();
@@ -701,7 +702,13 @@ function renderSettings() {
   $('set-repeat').checked = S.repeatFix; $('set-ko').checked = S.koExplain; $('set-auto').checked = S.autoRead; $('set-explain-ko').checked = !!S.explainKo;
   loadVoices();
 }
-$('set-key').onchange = e => { S.key = e.target.value.trim(); saveS(); };
+// 붙여넣는 순간 바로 저장 (화면을 그냥 나가도 남도록)
+$('set-key').oninput = $('set-key').onchange = e => { S.key = e.target.value.trim(); saveS(); renderKeyState(); };
+function renderKeyState() {
+  const el = $('key-state'); if (!el) return;
+  el.textContent = S.key ? `Saved on this ${isHomeApp ? 'Home Screen app' : 'browser'} (ends with …${S.key.slice(-4)})` : 'No key saved here yet';
+  el.className = 'key-state ' + (S.key ? 'ok' : '');
+}
 $('set-model').onchange = e => { S.model = e.target.value; saveS(); };
 $('set-level').onchange = e => { S.level = e.target.value; saveS(); };
 $('set-rate').oninput = e => { S.rate = +e.target.value; $('rate-val').textContent = S.rate.toFixed(2) + 'x'; saveS(); };
@@ -1303,6 +1310,13 @@ $('st-body').addEventListener('click', e => {
   v._t = setTimeout(() => { v.textContent = v.dataset.def; t.classList.remove('sel'); }, 2500);
 });
 $('st-range').onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; stRange = +b.dataset.r; renderStats(); };
+
+/* ───────── 어디서 열었는지 ───────── */
+// 아이폰은 홈 화면 앱, Safari, 다른 앱 안의 브라우저가 저장 공간을 따로 써요.
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isHomeApp = !!navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+try { navigator.storage?.persist?.(); } catch {}
+$('home-where').hidden = isHomeApp || !isIOS;
 
 /* ───────── 새 버전 자동 적용 ───────── */
 // 홈 화면 앱은 예전 파일을 오래 들고 있어서, 열 때마다 서버의 버전과 비교해 다르면 새로 불러와요.
