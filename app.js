@@ -133,6 +133,13 @@ function beep(freq = 880, dur = 0.12, vol = 0.18) {
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let activeRec = null;
 let lastListen = null;
+let lastSRError = null;
+// 아이폰 음성 인식 오류별 안내 (마이크 권한 말고도 받아쓰기·음성 인식 설정이 필요해요)
+const MIC_HELP = {
+  'service-not-allowed': 'Speech recognition is turned off. Turn on Dictation: Settings > General > Keyboard > Enable Dictation. Also check Screen Time > Content & Privacy > Allowed Apps > Siri & Dictation. (service-not-allowed)',
+  'not-allowed': 'Speech recognition was blocked. Check Settings > Privacy & Security > Speech Recognition and Microphone, then fully close and reopen Speak. (not-allowed)',
+  'audio-capture': "Couldn't use the microphone. Another app (a call or a music app) may be using it. (audio-capture)"
+};
 const takeListen = () => { const x = lastListen; lastListen = null; return x || {}; };
 
 /* ───────── 연습 기록 (분석용) ───────── */
@@ -145,6 +152,7 @@ function logAttempt(e) {
   saveP();
 }
 function listen({ maxMs = 20000, waitMs = 9000, silenceMs = 1600, onInterim } = {}) {
+  lastSRError = null;
   return new Promise(resolve => {
     if (!SR) { toast("This browser doesn't support speech recognition. Please open the app in Safari."); return resolve(''); }
     const rec = new SR();
@@ -175,7 +183,8 @@ function listen({ maxMs = 20000, waitMs = 9000, silenceMs = 1600, onInterim } = 
       clearTimeout(silenceT); silenceT = setTimeout(finish, silenceMs);
     };
     rec.onerror = e => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('Microphone access is needed. Check Settings > Safari > Microphone.', 4000);
+      lastSRError = e.error;
+      if (MIC_HELP[e.error]) toast(MIC_HELP[e.error], 6000);
       finish();
     };
     rec.onend = finish;
@@ -372,6 +381,7 @@ Rules: natural spoken American English, 2-12 words, warm and simple, contraction
 }
 function claudeErrorText(e) {
   const m = String(e?.message || e);
+  if (m.startsWith('MIC:')) return MIC_HELP[m.slice(4)] || 'The microphone is not available.';
   if (m === 'NO_KEY') return 'Add your Claude API key in Settings first.';
   if (m === 'REFUSAL') return "I can't answer that. Let's talk about something else.";
   if (/401|authentication|x-api-key/i.test(m)) return `Your API key was rejected. Check that you pasted the whole key from platform.claude.com. (${(e?.status || '') + ' ' + (e?.error?.error?.message || m).slice(0, 90)})`;
@@ -760,6 +770,14 @@ $('child-say-chips').onclick = e => {
   unlockAudio(); stopSpeak(); speak(`Good morning, ${S.childSay}! I love you, ${S.childSay}.`);
 };
 $('child-say-test').onclick = () => { unlockAudio(); stopSpeak(); const n = S.childSay || S.child || 'sweetie'; speak(`Good morning, ${n}! I love you, ${n}.`); };
+$('mic-test').onclick = async () => {
+  const out = $('mic-test-out');
+  if (!SR) { out.textContent = 'Speech recognition is not available here. Open Speak in Safari.'; return; }
+  stopSpeak(); unlockAudio();
+  out.textContent = 'Say "Good morning" now…';
+  const t = await listen({ waitMs: 6000, silenceMs: 1500, onInterim: x => out.textContent = 'Hearing: ' + x });
+  out.textContent = t ? `It works. Heard: "${t}"` : MIC_HELP[lastSRError] || (lastSRError ? `Error: ${lastSRError}` : "Didn't hear anything. Try again a little louder.");
+};
 $('set-test').onclick = async () => {
   if (!setKeyFrom($('set-key').value)) $('set-key').value = S.key;
   const out = $('set-test-out'); out.textContent = 'Checking…';
@@ -796,6 +814,7 @@ async function dListen(id, status = 'Listening') {
   dSet('listen', status);
   const t = await listen({ waitMs: 8000, silenceMs: 1500, onInterim: s => { if (alive(id)) $('d-sub').textContent = s; } });
   if (!alive(id)) throw 'stop';
+  if (MIC_HELP[lastSRError]) throw new Error('MIC:' + lastSRError);
   beep(660, 0.08);
   return t;
 }
@@ -1017,7 +1036,7 @@ async function dRun() {
     if (e === 'stop') return;
     if (!alive(id)) return;
     const msg = claudeErrorText(e);
-    dSet('paused', 'Something went wrong', msg, 'Tap the screen to try again');
+    dSet('paused', String(e?.message || '').startsWith('MIC:') ? 'Microphone problem' : 'Something went wrong', msg, 'Tap the screen to try again');
     D.active = false;
     await speak('Something went wrong. Tap the screen to try again.');
   }
