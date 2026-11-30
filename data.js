@@ -167,19 +167,19 @@ window.SENTENCES = [
 ];
 
 window.TOPICS = [
-  ["free","자유 대화","Free talk about anything"],
-  ["day","오늘 하루","How my day is going"],
-  ["drive","출퇴근·운전","Commuting and driving"],
-  ["work","회사·일","Work and colleagues"],
-  ["food","음식","Food and restaurants"],
-  ["travel","여행","Travel plans and memories"],
-  ["hobby","취미","Hobbies and weekends"],
-  ["role","상황극","A role-play: ordering at a cafe, then checking in at a hotel"]
+  ["free","Free talk","Free talk about anything"],
+  ["day","My day","How my day is going"],
+  ["drive","Commute","Commuting and driving"],
+  ["work","Work","Work and colleagues"],
+  ["food","Food","Food and restaurants"],
+  ["travel","Travel","Travel plans and memories"],
+  ["hobby","Hobbies","Hobbies and weekends"],
+  ["role","Cafe & hotel","A role-play: ordering at a cafe, then checking in at a hotel"]
 ];
 
 // 육아 상황별 표현: [id, 이름, [[영어, 한국어], ...]]
 window.PARENT = [
-  ["morning","아침·옷 입기",[
+  ["morning","Morning",[
     ["Good morning, sweetie!","잘 잤어, 우리 아기?"],
     ["Did you sleep well?","잘 잤어?"],
     ["Time to wake up.","일어날 시간이야."],
@@ -193,7 +193,7 @@ window.PARENT = [
     ["Open wide!","아 크게 벌려!"],
     ["Let's wash your face.","세수하자."]
   ]],
-  ["meal","식사",[
+  ["meal","Meals",[
     ["Are you hungry?","배고파?"],
     ["It's time to eat.","밥 먹을 시간이야."],
     ["Let's wash our hands first.","먼저 손 씻자."],
@@ -210,7 +210,7 @@ window.PARENT = [
     ["Let's wipe your mouth.","입 닦자."],
     ["Drink some water.","물 좀 마셔."]
   ]],
-  ["play","놀이",[
+  ["play","Play",[
     ["Do you want to play?","놀까?"],
     ["Let's build a tower.","탑 쌓자."],
     ["Uh-oh, it fell down!","어머, 무너졌네!"],
@@ -225,7 +225,7 @@ window.PARENT = [
     ["Let's clean up the toys.","장난감 정리하자."],
     ["Put it in the box.","상자에 넣어."]
   ]],
-  ["out","밖에서·차",[
+  ["out","Outside & car",[
     ["Let's go outside.","밖에 나가자."],
     ["Put on your shoes.","신발 신자."],
     ["Hold Daddy's hand.","아빠 손 잡아."],
@@ -239,7 +239,7 @@ window.PARENT = [
     ["Let's get in your car seat.","카시트에 앉자."],
     ["Buckle up!","벨트 매자!"]
   ]],
-  ["bath","목욕",[
+  ["bath","Bath",[
     ["It's bath time!","목욕 시간이야!"],
     ["Let's take off your clothes.","옷 벗자."],
     ["Is the water warm?","물 따뜻해?"],
@@ -251,7 +251,7 @@ window.PARENT = [
     ["Let's dry off with a towel.","수건으로 닦자."],
     ["Let's put on your pajamas.","잠옷 입자."]
   ]],
-  ["sleep","잠자리",[
+  ["sleep","Bedtime",[
     ["Are you sleepy?","졸려?"],
     ["It's time for bed.","잘 시간이야."],
     ["Let's read one more book.","책 하나만 더 읽자."],
@@ -264,7 +264,7 @@ window.PARENT = [
     ["Sweet dreams.","좋은 꿈 꿔."],
     ["See you in the morning.","아침에 보자."]
   ]],
-  ["feel","감정 읽어주기",[
+  ["feel","Feelings",[
     ["You're so happy!","정말 신났구나!"],
     ["You look sad.","슬퍼 보이네."],
     ["You're angry because you wanted that toy.","그 장난감 갖고 싶어서 화났구나."],
@@ -277,7 +277,7 @@ window.PARENT = [
     ["I understand.","아빠가 알아."],
     ["Do you feel better now?","이제 기분 좀 나아졌어?"]
   ]],
-  ["rules","훈육·안전",[
+  ["rules","Rules & safety",[
     ["Gentle hands.","살살 만져."],
     ["We don't hit. Hitting hurts.","때리면 안 돼. 아파."],
     ["I won't let you hit.","때리게 두지 않을 거야."],
@@ -293,7 +293,7 @@ window.PARENT = [
     ["You can choose this one or that one.","이거랑 저거 중에 골라도 돼."],
     ["Thank you for listening.","말 들어줘서 고마워."]
   ]],
-  ["praise","칭찬·격려",[
+  ["praise","Praise",[
     ["Good job!","잘했어!"],
     ["You did it!","해냈다!"],
     ["I'm so proud of you.","정말 자랑스러워."],
@@ -304,7 +304,7 @@ window.PARENT = [
     ["Almost! Try again.","거의 다 됐어! 다시 해봐."],
     ["You're getting so big.","많이 컸네."]
   ]],
-  ["comfort","위로·아플 때",[
+  ["comfort","Comfort",[
     ["Are you okay?","괜찮아?"],
     ["Did you bump your head?","머리 부딪혔어?"],
     ["Let me see.","어디 보자."],
@@ -315,7 +315,7 @@ window.PARENT = [
     ["You're safe now.","이제 괜찮아, 안전해."],
     ["Mommy will be right back.","엄마 금방 올 거야."]
   ]],
-  ["words","단어 알려주기",[
+  ["words","Teaching words",[
     ["This is an apple. It's red.","이건 사과야. 빨간색이야."],
     ["Can you say ball?","'볼' 말해볼래?"],
     ["What does the cow say? Moo!","소는 어떻게 울어? 음매!"],
@@ -333,29 +333,29 @@ window.PARENT = [
 
 // 한국인이 어려운 소리: id, 이름, 팁, 단어, 짝 단어(목표, 헷갈리는 소리), 연습 문장
 window.SOUNDS = [
-  {id:"r",name:"R",tip:"혀끝이 입천장 어디에도 닿지 않아요. 입술을 살짝 오므리고 혀를 뒤로 당겨 '우r' 하듯 시작하세요. 한국어 ㄹ처럼 혀를 튕기면 L로 들려요.",
+  {id:"r",name:"R",tip:"Your tongue touches nothing. Round your lips a little and pull your tongue back, as if you start with \"wr\". If you flick your tongue like the Korean ㄹ, it sounds like L.",tipKo:"혀끝이 입천장 어디에도 닿지 않아요. 입술을 살짝 오므리고 혀를 뒤로 당겨 '우r' 하듯 시작하세요. 한국어 ㄹ처럼 혀를 튕기면 L로 들려요.",
    words:["red","run","read","rain","room","right","car","bird"],pairs:[],sentence:"Let's read a red book in your room."},
-  {id:"l",name:"L",tip:"혀끝을 윗니 바로 뒤 잇몸에 꾹 대고 소리 내요. 단어 끝 L은 혀를 댄 채 '을'처럼 끝내요. ball은 '볼'이 아니라 '보-을'.",
+  {id:"l",name:"L",tip:"Press the tip of your tongue firmly behind your top front teeth. For an L at the end of a word, keep your tongue there: \"ball\" ends with your tongue up, not like 볼.",tipKo:"혀끝을 윗니 바로 뒤 잇몸에 꾹 대고 소리 내요. 단어 끝 L은 혀를 댄 채 '을'처럼 끝내요. ball은 '볼'이 아니라 '보-을'.",
    words:["look","love","light","lunch","ball","milk","little","hello"],pairs:[],sentence:"Look at the little ball."},
-  {id:"rl",name:"R / L",tip:"R은 혀가 아무 데도 안 닿고, L은 혀끝이 윗니 뒤에 닿아요. 거울을 보며 L일 때만 혀끝이 보이는지 확인하세요.",
+  {id:"rl",name:"R / L",tip:"For R, your tongue touches nothing. For L, the tip touches the spot behind your top teeth. Use a mirror: you should see your tongue tip only on L.",tipKo:"R은 혀가 아무 데도 안 닿고, L은 혀끝이 윗니 뒤에 닿아요. 거울을 보며 L일 때만 혀끝이 보이는지 확인하세요.",
    words:[],pairs:[["right","light"],["light","right"],["read","lead"],["rock","lock"],["rice","lice"],["play","pray"],["glass","grass"],["fly","fry"]],sentence:"Let's play with the red ball on the grass."},
-  {id:"f",name:"F / P",tip:"F는 윗니를 아랫입술에 살짝 대고 바람을 내보내요. 두 입술이 붙으면 P(ㅍ)가 돼요.",
+  {id:"f",name:"F / P",tip:"Rest your top teeth lightly on your bottom lip and blow air. If your two lips touch, it turns into P.",tipKo:"F는 윗니를 아랫입술에 살짝 대고 바람을 내보내요. 두 입술이 붙으면 P(ㅍ)가 돼요.",
    words:["food","fish","fun","feet","full","five"],pairs:[["fan","pan"],["fork","pork"],["fine","pine"],["full","pull"],["coffee","copy"]],sentence:"Are you full? Let's use a fork."},
-  {id:"v",name:"V / B",tip:"V는 윗니를 아랫입술에 대고 목을 울리며 '브'. 두 입술을 붙이면 B(ㅂ)가 돼요. love의 끝도 V예요.",
+  {id:"v",name:"V / B",tip:"Same as F, but use your voice: top teeth on your bottom lip, and buzz. If your lips close, it turns into B. The end of \"love\" is a V.",tipKo:"V는 윗니를 아랫입술에 대고 목을 울리며 '브'. 두 입술을 붙이면 B(ㅂ)가 돼요. love의 끝도 V예요.",
    words:["very","love","five","give","have","van"],pairs:[["very","berry"],["vest","best"],["van","ban"],["vote","boat"]],sentence:"Very good! I love you."},
-  {id:"th",name:"TH (thank)",tip:"혀끝을 윗니와 아랫니 사이로 살짝 내밀고 바람만 내보내요. ㅆ나 ㄸ가 아니에요.",
+  {id:"th",name:"TH (thank)",tip:"Put the tip of your tongue lightly between your teeth and just blow air. It is not ㅆ and not ㄸ.",tipKo:"혀끝을 윗니와 아랫니 사이로 살짝 내밀고 바람만 내보내요. ㅆ나 ㄸ가 아니에요.",
    words:["thank","three","think","mouth","bath","teeth"],pairs:[["think","sink"],["thank","sank"],["mouth","mouse"],["three","tree"],["path","pass"]],sentence:"Thank you! Let's brush your teeth after your bath."},
-  {id:"dh",name:"TH (this)",tip:"같은 혀 위치(이 사이로 살짝)에서 목을 울려요. ㄷ로 바꾸면 day처럼 들려요.",
+  {id:"dh",name:"TH (this)",tip:"Same tongue position, between your teeth, but use your voice. If you make a ㄷ sound, \"they\" sounds like \"day\".",tipKo:"같은 혀 위치(이 사이로 살짝)에서 목을 울려요. ㄷ로 바꾸면 day처럼 들려요.",
    words:["this","that","the","they","mother","together"],pairs:[["they","day"],["then","den"],["those","doze"]],sentence:"This is Mommy and that is Daddy."},
-  {id:"z",name:"Z",tip:"혀를 윗니 뒤에 가까이 대고 '즈~' 하며 목을 울려요. ㅈ도 ㅅ도 아니에요. please, cheese, toys의 끝도 Z예요.",
+  {id:"z",name:"Z",tip:"Keep your tongue close behind your top teeth and buzz, \"zzz\". It is not ㅈ and not ㅅ. \"Please\", \"cheese\" and \"toys\" all end with a Z sound.",tipKo:"혀를 윗니 뒤에 가까이 대고 '즈~' 하며 목을 울려요. ㅈ도 ㅅ도 아니에요. please, cheese, toys의 끝도 Z예요.",
    words:["zoo","zero","busy","nose","please","toys"],pairs:[["zip","sip"],["prize","price"],["eyes","ice"]],sentence:"Please put the toys away. You're so busy!"},
-  {id:"i",name:"i / ee",tip:"짧은 i는 힘을 빼고 '이'와 '에' 사이로 짧게. ee는 입꼬리를 옆으로 당기고 길게 '이-'.",
+  {id:"i",name:"i / ee",tip:"The short i is quick and relaxed, between 이 and 에. For the long ee, pull the corners of your mouth back and hold it a little longer.",tipKo:"짧은 i는 힘을 빼고 '이'와 '에' 사이로 짧게. ee는 입꼬리를 옆으로 당기고 길게 '이-'.",
    words:["sit","milk","big","eat","sleep","feet"],pairs:[["sit","seat"],["ship","sheep"],["live","leave"],["fill","feel"],["hit","heat"]],sentence:"Sit down and eat, then sleep."},
-  {id:"end",name:"끝소리",tip:"단어 끝 자음 뒤에 '으'를 붙이지 마세요. milk는 '밀크'가 아니라 끝을 짧게 닫는 '미얼k', book은 '부크'가 아니라 '붘'.",
+  {id:"end",name:"Final sounds",tip:"Don't add an extra vowel (으) after the last consonant. \"Milk\" is not 밀크 and \"book\" is not 부크. Close the sound short.",tipKo:"단어 끝 자음 뒤에 '으'를 붙이지 마세요. milk는 '밀크'가 아니라 끝을 짧게 닫는 '미얼k', book은 '부크'가 아니라 '붘'.",
    words:["milk","book","bed","cup","nap","hug","good night","bath"],pairs:[],sentence:"Milk in the cup, then a book and bed."}
 ];
 
 TOPICS.unshift(
-  ["dad","아이와 상황극","PARENT ROLE-PLAY"],
-  ["coach","이건 영어로?","PARENT COACH"]
+  ["dad","Parent role-play","PARENT ROLE-PLAY"],
+  ["coach","How do I say…?","PARENT COACH"]
 );
