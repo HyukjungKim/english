@@ -193,6 +193,20 @@
       <input id="set-child" type="text" placeholder="예: Junie" autocomplete="off">
       <small>상황극과 표현 연습에서 sweetie 대신 이 이름으로 불러줘요.</small>
     </label>
+    <div class="field">
+      <span>이름 발음 (소리용 철자)</span>
+      <div class="chips wrap" id="child-say-chips"></div>
+      <div class="composer-row">
+        <input id="set-child-say" type="text" placeholder="직접 입력, 예: Seo-joon" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1">
+        <button type="button" class="soft" id="child-say-test" style="padding:0 16px;height:46px;background:var(--bg)">듣기</button>
+      </div>
+      <small>영어 음성이 이름을 읽을 때만 이 철자를 써요. 후보를 눌러 들어보고 실제 이름 소리에 가장 가까운 걸 고르세요. 화면에는 영어 이름 그대로 보여요.</small>
+    </div>
+    <label class="field">
+      <span>한글 이름</span>
+      <input id="set-child-ko" type="text" placeholder="예: 서준" autocomplete="off">
+      <small>한국어 설명을 읽을 때 이 이름으로 읽어요.</small>
+    </label>
   </section>
   <section class="group">
     <label class="field">

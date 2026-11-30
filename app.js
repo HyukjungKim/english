@@ -75,8 +75,15 @@ function pickVoice(lang) {
 }
 if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; }
 
-function speechText(t) {
-  return String(t || '')
+const reEsc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function speechText(t, lang = 'en') {
+  t = String(t || '');
+  // 화면용 영어 이름을 소리용 철자나 한글 이름으로 바꿔 읽어요
+  if (S.child) {
+    const say = lang === 'ko' ? (S.childKo || S.childSay) : S.childSay;
+    if (say) t = t.replace(new RegExp('\\b' + reEsc(S.child) + '\\b', 'gi'), say);
+  }
+  return t
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
     .replace(/[*_#`~<>\[\]{}|]/g, '')
     .replace(/\s*[—–]\s*/g, ', ').replace(/;/g, ',')
@@ -84,7 +91,7 @@ function speechText(t) {
     .replace(/\s+/g, ' ').trim();
 }
 function speak(text, { lang = 'en', rate } = {}) {
-  text = speechText(text);
+  text = speechText(text, lang);
   return new Promise(resolve => {
     if (!synth || !text) return resolve();
     const u = new SpeechSynthesisUtterance(text);
@@ -171,7 +178,9 @@ function grade(target, heard) {
   const disp = String(target).split(/\s+/).filter(Boolean);
   const h = canon(heard);
   // 표시용 단어마다 정규화 토큰 그룹을 만들어 LCS로 맞춘 토큰 비율로 채점
-  const groups = disp.map(w => canon(w));
+  // 아이 이름은 음성 인식이 잘 못 알아들어서 채점에서 빼요 (항상 맞은 걸로 표시)
+  const nameTok = S.child ? canon(S.child).join(' ') : '';
+  const groups = disp.map(w => nameTok && canon(w).join(' ') === nameTok ? [] : canon(w));
   const flat = []; groups.forEach((g, gi) => g.forEach(t => flat.push({ t, gi })));
   const n = flat.length, m = h.length;
   const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
@@ -630,7 +639,8 @@ $('word-mic').onclick = async () => {
 
 /* ───────── 설정 ───────── */
 function renderSettings() {
-  $('set-born').value = S.born || ''; $('set-child').value = S.child || '';
+  $('set-born').value = S.born || ''; $('set-child').value = S.child || ''; $('set-child-say').value = S.childSay || ''; $('set-child-ko').value = S.childKo || '';
+  renderSayChips();
   $('set-key').value = S.key; $('set-model').value = S.model; $('set-level').value = S.level;
   $('set-rate').value = S.rate; $('rate-val').textContent = S.rate.toFixed(2) + 'x';
   $('set-repeat').checked = S.repeatFix; $('set-ko').checked = S.koExplain; $('set-auto').checked = S.autoRead;
@@ -646,7 +656,27 @@ $('set-repeat').onchange = e => { S.repeatFix = e.target.checked; saveS(); };
 $('set-ko').onchange = e => { S.koExplain = e.target.checked; saveS(); };
 $('set-auto').onchange = e => { S.autoRead = e.target.checked; saveS(); };
 $('set-born').onchange = e => { S.born = e.target.value; saveS(); };
-$('set-child').onchange = e => { S.child = e.target.value.trim().slice(0, 30); saveS(); rebuildPhrases(); };
+$('set-child').onchange = e => { S.child = e.target.value.trim().slice(0, 30); saveS(); rebuildPhrases(); renderSayChips(); };
+$('set-child-say').onchange = e => { S.childSay = e.target.value.trim().slice(0, 40); saveS(); renderSayChips(); };
+$('set-child-ko').onchange = e => { S.childKo = e.target.value.trim().slice(0, 20); saveS(); };
+// 발음용 철자 후보: 눌러서 들어보고 마음에 들면 바로 선택
+// 입력한 영어 이름에서 자동으로 만들어요 (음절 나누기, u→oo, 열린 a→ah)
+function sayCandidates(name) {
+  if (!name) return [];
+  const split = name.replace(/([aeiou])([^aeiou\s-])(?=[aeiouy])/gi, '$1-$2');
+  const oo = x => x.replace(/u(?=[^aeiou]|$)/gi, 'oo');
+  const ah = x => x.replace(/a(?=-)/gi, 'ah');
+  return [...new Set([oo(split), ah(oo(split)), oo(split).replace(/-/g, ' '), oo(name), split, ah(split)])].filter(x => x.toLowerCase() !== name.toLowerCase()).slice(0, 6);
+}
+function renderSayChips() {
+  $('child-say-chips').innerHTML = sayCandidates(S.child).map(c => `<button type="button" class="chip ${c === S.childSay ? 'on' : ''}" data-say="${esc(c)}">${esc(c)}</button>`).join('');
+}
+$('child-say-chips').onclick = e => {
+  const b = e.target.closest('[data-say]'); if (!b) return;
+  S.childSay = b.dataset.say; saveS(); $('set-child-say').value = S.childSay; renderSayChips();
+  unlockAudio(); stopSpeak(); speak(`Good morning, ${S.childSay}! I love you, ${S.childSay}.`);
+};
+$('child-say-test').onclick = () => { unlockAudio(); stopSpeak(); const n = S.childSay || S.child || 'sweetie'; speak(`Good morning, ${n}! I love you, ${n}.`); };
 $('set-test').onclick = async () => {
   S.key = $('set-key').value.trim(); saveS();
   const out = $('set-test-out'); out.textContent = '확인 중…';

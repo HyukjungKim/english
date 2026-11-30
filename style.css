@@ -193,3 +193,6 @@ h2{font-size:18px;margin:0;font-weight:700;text-align:center}
 .big-card .vs b{color:var(--ink)}
 .sound-card{min-height:240px}
 .foot{color:var(--faint);font-size:13px;margin:0;text-align:center}
+.chips.wrap{flex-wrap:wrap;overflow:visible;margin:0;padding:0}
+.group .chip{background:var(--bg)}
+.group .chip.on{background:var(--ink);color:var(--bg)}
