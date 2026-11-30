@@ -196,3 +196,99 @@ h2{font-size:18px;margin:0;font-weight:700;text-align:center}
 .chips.wrap{flex-wrap:wrap;overflow:visible;margin:0;padding:0}
 .group .chip{background:var(--bg)}
 .group .chip.on{background:var(--ink);color:var(--bg)}
+
+/* 아이 카드 */
+.kid{background:var(--card);border-radius:24px;padding:20px 20px 16px;display:flex;flex-direction:column;gap:14px}
+.kid-top{display:flex;flex-direction:column;gap:2px}
+.kid-top b{font-size:26px;letter-spacing:-.03em}
+.kid-top span{color:var(--sub);font-size:15px}
+.kid-dday{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:8px}
+.kid-dday div{background:var(--pink-soft);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column}
+.kid-dday span{font-size:13px;color:var(--sub)}
+.kid-dday b{font-size:18px;color:var(--pink);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+button.stats{width:100%;text-align:left}
+.mi-icon.purple{background:#F1ECFF;color:#7A5AF8}
+@media (prefers-color-scheme:dark){.mi-icon.purple{background:#2A2244;color:#A48BFF}}
+
+/* 기록·분석 */
+:root{--q1:#E5E8EB;--q2:#C9E2FF;--q3:#7DB5FF;--q4:#3182F6}
+@media (prefers-color-scheme:dark){:root{--q1:#2B2D33;--q2:#1E3A66;--q3:#2F6FD6;--q4:#5FA1FF}}
+.seg3{grid-template-columns:repeat(3,1fr);flex:none}
+#st-body{display:flex;flex-direction:column;gap:12px}
+.st-hero{padding:8px 4px 4px}
+.st-hero p{margin:0;color:var(--sub);font-size:15px}
+.st-hero h3{margin:2px 0 14px;font-size:28px;letter-spacing:-.03em}
+.st-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.st-tiles div{background:var(--card);border-radius:18px;padding:14px 16px}
+.st-tiles b{display:block;font-size:22px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.st-tiles span{color:var(--sub);font-size:13px}
+.st-card{background:var(--card);border-radius:24px;padding:20px 18px 16px;display:flex;flex-direction:column;gap:14px}
+.st-head h3{margin:0;font-size:15px;color:var(--sub);font-weight:600}
+.st-val{display:block;font-size:22px;letter-spacing:-.03em;margin-top:2px;font-variant-numeric:tabular-nums;min-height:30px}
+.st-sub{margin:2px 0 0;color:var(--sub);font-size:13px}
+.st-empty{margin:0;color:var(--faint);font-size:14px;text-align:center;padding:18px 0}
+.st-note{margin:0;color:var(--sub);font-size:14px}
+.st-note b{color:var(--ink)}
+.st-label{margin:0 0 -6px;font-size:13px;color:var(--sub);font-weight:600}
+.st-intro{text-align:center}
+.st-intro h3{margin:8px 0 0;font-size:20px}
+.st-intro p{margin:0;color:var(--sub);font-size:15px}
+.st-intro .soft{background:var(--bg)}
+.st-demo{display:flex;justify-content:space-between;align-items:center;background:var(--orange-soft);color:var(--orange);font-weight:600;font-size:14px;border-radius:14px;padding:10px 14px}
+.st-demo button{color:var(--ink);font-weight:600;font-size:14px}
+/* 세로 막대 */
+.bc-plot{height:140px;display:flex;align-items:flex-end;gap:2px;border-bottom:1px solid var(--line)}
+.bc-col{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;min-width:0}
+.bc-col i{display:block;width:100%;max-width:22px;background:var(--q2);border-radius:4px 4px 0 0;transition:background .15s}
+.bc-col i.hi,.bc-col.sel i{background:var(--q4)}
+.bc-x{display:flex;gap:2px;margin-top:6px}
+.bc-x span{flex:1;font-size:11px;color:var(--faint);text-align:center;white-space:nowrap;overflow:visible}
+.lc .bc-x{justify-content:space-between}.lc .bc-x span{flex:none}
+/* 선 */
+.lc-plot{position:relative;height:130px;margin-right:44px}
+.lc-plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.lc-line{fill:none;stroke:var(--q4);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.lc-area{fill:var(--q4);opacity:.08}
+.lc-dot{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--q4);box-shadow:0 0 0 3px var(--card)}
+.lc-y{position:absolute;right:-44px;font-size:11px;color:var(--faint);white-space:nowrap}
+.lc-y.top{top:-6px}.lc-y.bot{bottom:-6px}
+.lc-hit{position:absolute;inset:0;display:flex}
+.lc-hit button{flex:1}
+.lc-hit button.sel{background:linear-gradient(var(--line),var(--line)) center/1px 100% no-repeat}
+/* 가로 막대 */
+.hb{display:flex;flex-direction:column;gap:10px}
+.hb-row{display:grid;grid-template-columns:minmax(64px,auto) 1fr auto;gap:10px;align-items:center;width:100%;text-align:left}
+.hb-l{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:120px}
+.hb-t{height:10px;background:var(--bg);border-radius:5px;overflow:hidden}
+.hb-t i{display:block;height:100%;background:var(--q3);border-radius:5px}
+.hb-row.sel .hb-t i{background:var(--q4)}
+.hb-v{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* 누적 막대 */
+.sk{display:flex;gap:2px;height:16px;border-radius:8px;overflow:hidden}
+.sk i,.sk-legend i{background:var(--q1)}
+.lv1{background:var(--q1)!important}.lv2{background:var(--q2)!important}.lv3{background:var(--q3)!important}.lv4{background:var(--q4)!important}
+.sk-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--sub)}
+.sk-legend span{display:flex;align-items:center;gap:5px}
+.sk-legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.sk-legend b{color:var(--ink);font-variant-numeric:tabular-nums}
+/* 미니 지표 */
+.st-mini{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.st-mini div{background:var(--bg);border-radius:14px;padding:12px 14px}
+.st-mini b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+.st-mini span{font-size:13px;color:var(--sub)}
+/* 목록 */
+.st-list{display:flex;flex-direction:column}
+.st-item{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:10px 0;border-top:1px solid var(--line);width:100%}
+.st-item:first-child{border-top:0}
+.st-item span{font-size:16px;font-weight:600}
+.st-item small{font-size:13px;color:var(--sub)}
+.st-item:active{opacity:.6}
+.st-ins{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.st-ins li{background:var(--bg);border-radius:14px;padding:12px 14px;font-size:15px;line-height:1.45}
+/* 달력 */
+.hm{display:grid;grid-template-rows:repeat(7,1fr);grid-auto-flow:column;grid-auto-columns:1fr;gap:3px}
+.hm i,.hm-legend i{aspect-ratio:1;border-radius:3px;display:block}
+.hm0{background:var(--q1)}.hm1{background:var(--q2)}.hm2{background:var(--q3)}.hm3{background:color-mix(in srgb,var(--q3),var(--q4))}.hm4{background:var(--q4)}
+.hm i.sel{outline:2px solid var(--ink);outline-offset:1px}
+.hm-legend{display:flex;align-items:center;justify-content:flex-end;gap:4px;font-size:11px;color:var(--faint)}
+.hm-legend i{width:11px}
