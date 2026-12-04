@@ -104,6 +104,7 @@
   </header>
   <div class="chips" id="say-src"></div>
   <section class="card big-card">
+    <button class="ask-btn" id="say-ask" aria-label="Ask about this sentence">Ask</button>
     <p class="ko" id="say-ko"></p>
     <p class="en" id="say-en"></p>
     <p class="heard" id="say-heard"></p>
@@ -165,11 +166,17 @@
     <h2>Words</h2>
     <span class="count" id="word-count"></span>
   </header>
+  <div class="seg" id="word-deck">
+    <button data-deck="idioms">Idioms</button>
+    <button data-deck="words">Words</button>
+  </div>
   <section class="card big-card word-card">
+    <button class="ask-btn" id="word-ask" aria-label="Ask about this sentence">Ask</button>
     <div class="boxes" id="word-box"></div>
     <p class="en word" id="word-en"></p>
     <p class="ko" id="word-ko"></p>
     <p class="example" id="word-ex"></p>
+    <p class="ex-ko" id="word-ex-ko"></p>
     <p class="heard" id="word-heard"></p>
   </section>
   <div class="row3">
@@ -294,6 +301,23 @@
     <p class="d-sub" id="d-sub"></p>
     <p class="d-hint" id="d-hint">Voice commands: "next" · "repeat" · "slower" · "pause"</p>
   </button>
+</div>
+
+<!-- 질문하기 -->
+<div class="sheet" id="ask" hidden>
+  <div class="sheet-card">
+    <header class="sheet-head"><h3>Ask about this</h3><button class="text-btn" id="ask-close">Done</button></header>
+    <div class="ask-ctx" id="ask-ctx"></div>
+    <div class="ask-log" id="ask-log"></div>
+    <div class="composer-row">
+      <textarea id="ask-input" rows="1" placeholder="Ask in Korean or English" autocomplete="off"></textarea>
+      <button class="send" id="ask-send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+    </div>
+    <div class="row2">
+      <button class="soft" id="ask-mic-ko">Speak in Korean</button>
+      <button class="soft" id="ask-mic-en">Speak in English</button>
+    </div>
+  </div>
 </div>
 
 <div class="toast" id="toast" hidden></div>

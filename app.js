@@ -21,6 +21,10 @@ function ageText() {
 // 표현 속 'sweetie'를 아이 이름으로 바꿔서 연습
 const nameIt = en => S.child ? en.replace(/\bsweetie\b/g, S.child) : en;
 const catPhrases = c => c[2].map(p => [nameIt(p[0]), p[1], c[1]]);
+// 단어: [단어, 뜻, 예문, 예문 해석]. 띄어쓰기가 있으면 숙어(Idioms), 없으면 단어(Words)
+WORDS.splice(0, WORDS.length, ...WORDS.map(w => [w[0], w[1], w[2], w[3] || (window.EX_KO || {})[w[2]] || '']), ...(window.VOCAB || []).filter(v => !WORDS.some(w => w[0] === v[0])));
+const deckOf = w => w[0].includes(' ') ? 'idioms' : 'words';
+const deckList = () => WORDS.filter(w => deckOf(w) === (S.deck || 'idioms'));
 let ALL_PHRASES;
 // 기본 표현 + Claude가 만들어 준 새 표현
 const customPhrases = () => P.custom.map(p => [nameIt(p[0]), p[1], p[2] || 'New']);
@@ -170,7 +174,8 @@ function logAttempt(e) {
 }
 // 문장이 아직 이어질 것 같은 끝말 (이 단어로 끝나면 조금 더 기다려요)
 const CONT_WORDS = new Set('and but so or because if when then the a an to of with for in on at my your his her our their this that is are was were be i you we he she it they um uh like just very really not can could would should will'.split(' '));
-function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, expect = '' } = {}) {
+let lastRecEnd = 0;
+function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, expect = '', lang = 'en-US' } = {}) {
   lastSRError = null;
   const expectN = toks(expect).length;
   maxMs = maxMs || Math.max(30000, expectN * 1000 + 10000);
@@ -191,6 +196,7 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, expect = ''
       lastListen = tFirst ? { l: Math.round(tFirst - t0), d: tLast - tFirst > 250 ? Math.round(tLast - tFirst) : null } : null;
       clearTimeout(silenceT); clearTimeout(waitT); clearTimeout(maxT);
       try { rec && rec.abort(); } catch { try { rec && rec.stop(); } catch {} }
+      lastRecEnd = performance.now();
       if (activeRec === handle) activeRec = null;
       resolve(full());
     };
@@ -202,7 +208,8 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, expect = ''
     const startRec = () => {
       if (ended) return;
       rec = new SR();
-      rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
+      rec.lang = lang; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
+      const startedAt = performance.now();
       rec.onresult = e => {
         let txt = '';
         for (let i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript + (e.results[i].isFinal ? ' ' : '');
@@ -219,15 +226,20 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, expect = ''
       };
       // 아이폰은 말이 잠깐 끊기면 인식을 스스로 끝내요. 아직 말하는 중이면 이어서 다시 들어요.
       rec.onend = () => {
+        lastRecEnd = performance.now();
         if (ended) return;
         done = full(); cur = '';
         const now = performance.now();
-        const keepGoing = now - t0 < maxMs && (tFirst ? now - tLast < quietNeeded() : now - t0 < waitMs);
-        if (keepGoing) setTimeout(startRec, 50); else finish();
+        // 켜지자마자 꺼지면 마이크가 아직 준비가 안 된 거예요: 조금 더 쉬었다가 다시
+        quickEnds = now - startedAt < 400 && !tFirst ? quickEnds + 1 : 0;
+        const keepGoing = now - t0 < maxMs && (tFirst ? now - tLast < quietNeeded() : now - t0 < waitMs + 2000);
+        if (keepGoing) setTimeout(startRec, quickEnds ? Math.min(1200, 300 * quickEnds) : 250); else finish();
       };
-      try { rec.start(); } catch { finish(); }
+      try { rec.start(); } catch { setTimeout(() => { try { rec.start(); } catch { finish(); } }, 500); }
     };
-    startRec();
+    let quickEnds = 0;
+    // 바로 전에 마이크를 껐다면 아이폰이 놓을 시간을 주고 켜요
+    setTimeout(startRec, Math.max(0, 450 - (performance.now() - lastRecEnd)));
   });
 }
 function stopListen(cancel) { if (activeRec) { cancel ? activeRec.cancel() : activeRec.stop(); } }
@@ -708,7 +720,7 @@ const BOX_GAP = [0, 0, 1, 3, 7, 16];
 function wordState(w) { return P.words[w] || { box: 0, due: 0 }; }
 function nextWord(exclude) {
   const now = Date.now();
-  const cands = WORDS.filter(w => w[0] !== exclude);
+  const cands = deckList().filter(w => w[0] !== exclude);
   const due = cands.filter(w => wordState(w[0]).box > 0 && wordState(w[0]).due <= now).sort((a, b) => wordState(a[0]).box - wordState(b[0]).box);
   if (due.length) return due[0];
   const fresh = cands.filter(w => !P.words[w[0]]);
@@ -723,13 +735,15 @@ function rateWord(w, good) {
 }
 let curWord = null;
 function renderWord(w) {
-  curWord = w || curWord || nextWord();
-  const [en, ko, ex] = curWord; const s = wordState(en);
-  $('word-en').textContent = en; $('word-ko').textContent = ko; $('word-ex').textContent = ex; $('word-heard').textContent = '';
+  curWord = w || (curWord && deckOf(curWord) === (S.deck || 'idioms') ? curWord : nextWord());
+  document.querySelectorAll('#word-deck button').forEach(b => b.classList.toggle('on', b.dataset.deck === (S.deck || 'idioms')));
+  const [en, ko, ex, exKo] = curWord; const s = wordState(en);
+  $('word-en').textContent = en; $('word-ko').textContent = ko; $('word-ex').textContent = ex; $('word-ex-ko').textContent = exKo || ''; $('word-heard').textContent = '';
   $('word-box').innerHTML = [1, 2, 3, 4, 5].map(i => `<i class="${s.box >= i ? 'on' : ''}"></i>`).join('');
-  const learned = Object.values(P.words).filter(x => x.box >= 3).length;
-  $('word-count').textContent = `${learned} / ${WORDS.length}`;
+  const list = deckList(), learned = list.filter(x => wordState(x[0]).box >= 3).length;
+  $('word-count').textContent = `${learned} / ${list.length}`;
 }
+$('word-deck').onclick = e => { const b = e.target.closest('[data-deck]'); if (!b) return; S.deck = b.dataset.deck; saveS(); curWord = null; renderWord(); };
 async function playWord() { const [en, ko, ex] = curWord; stopSpeak(); await speak(en); await speak(ko, { lang: 'ko' }); await speak(ex); }
 $('word-listen').onclick = () => { unlockAudio(); playWord(); };
 $('word-yes').onclick = () => { rateWord(curWord[0], true); renderWord(nextWord(curWord[0])); };
@@ -744,6 +758,57 @@ $('word-mic').onclick = async () => {
   $('word-heard').textContent = `${g.score} · Heard: ${t}`;
   beep(g.score >= 90 ? 1046 : 440, 0.15);
 };
+
+/* ───────── 질문하기: 예문에 대해 Claude에게 묻기 ───────── */
+const ASK_SCHEMA = { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false };
+let askCtx = null, askHist = [];
+function openAsk(ctx) {
+  askCtx = ctx; askHist = [];
+  $('ask-ctx').innerHTML = `<b>${esc(ctx.item)}</b>${ctx.meaning ? ` <span>${esc(ctx.meaning)}</span>` : ''}<p>${esc(ctx.sentence)}</p>${ctx.sentenceKo ? `<small>${esc(ctx.sentenceKo)}</small>` : ''}`;
+  $('ask-log').innerHTML = `<p class="ask-hint">Ask anything about this sentence. For example: "Why is there an s after Fridays?" or "금요일마다를 다르게 말할 수도 있어?"</p>`;
+  $('ask-input').value = ''; $('ask').hidden = false; stopSpeak();
+}
+function addAsk(kind, text) {
+  $('ask-log').querySelector('.ask-hint')?.remove();
+  const el = document.createElement('div'); el.className = 'ask-msg ' + kind; el.textContent = text;
+  if (kind === 'a') { const b = document.createElement('button'); b.className = 'say'; b.innerHTML = SPK; b.setAttribute('aria-label', 'Listen'); b.onclick = () => { unlockAudio(); stopSpeak(); speak(text, { lang: /[가-힣]/.test(text) ? 'ko' : 'en' }); }; el.prepend(b); }
+  $('ask-log').appendChild(el); $('ask-log').scrollTop = $('ask-log').scrollHeight;
+  return el;
+}
+async function sendAsk(q) {
+  q = q.trim(); if (!q || !askCtx) return;
+  addAsk('q', q); $('ask-input').value = '';
+  const wait = addAsk('a wait', 'Thinking…');
+  try {
+    askHist.push({ role: 'user', content: q });
+    const { txt } = await callClaude({
+      schema: ASK_SCHEMA, maxTokens: 2000,
+      system: `You are a friendly English tutor for a Korean adult learning everyday spoken English (they want to talk to their toddler in English).
+They are studying this item and example. Item: "${askCtx.item}"${askCtx.meaning ? ` (meaning: ${askCtx.meaning})` : ''}. Example sentence: "${askCtx.sentence}"${askCtx.sentenceKo ? ` (Korean: ${askCtx.sentenceKo})` : ''}.
+Answer the learner's question about it. Reply in the same language the learner used: if they wrote in Korean, answer in Korean and quote English words as needed; if in English, answer in simple English.
+Be clear and short: 2 to 5 sentences, plain text only (no markdown, no bullet symbols). When it helps, add one or two more natural example sentences.`,
+      messages: askHist
+    });
+    const ans = (JSON.parse(txt).answer || '').trim() || 'Sorry, I could not answer that.';
+    askHist.push({ role: 'assistant', content: JSON.stringify({ answer: ans }) });
+    wait.remove(); addAsk('a', ans);
+  } catch (e) { askHist.pop(); wait.remove(); addAsk('err', claudeErrorText(e)); }
+}
+$('ask-send').onclick = () => sendAsk($('ask-input').value);
+$('ask-input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendAsk($('ask-input').value); } });
+$('ask-close').onclick = () => { stopListen(true); stopSpeak(); $('ask').hidden = true; };
+$('ask').addEventListener('click', e => { if (e.target.id === 'ask') $('ask-close').click(); });
+async function askByVoice(btn, lang) {
+  if (btn.classList.contains('rec')) { stopListen(false); return; }
+  stopSpeak(); unlockAudio(); btn.classList.add('rec'); const orig = btn.textContent; btn.textContent = 'Listening… tap to stop';
+  const t = await listen({ lang, waitMs: 10000, silenceMs: 2200, onInterim: x => $('ask-input').value = x });
+  btn.classList.remove('rec'); btn.textContent = orig;
+  if (t) sendAsk(t); else toast("I couldn't hear you. Try again.");
+}
+$('ask-mic-ko').onclick = () => askByVoice($('ask-mic-ko'), 'ko-KR');
+$('ask-mic-en').onclick = () => askByVoice($('ask-mic-en'), 'en-US');
+$('word-ask').onclick = () => { const [en, ko, ex, exKo] = curWord; openAsk({ item: en, meaning: ko, sentence: ex, sentenceKo: exKo }); };
+$('say-ask').onclick = () => { const it = sayList()[sayIdx]; if (!it) return; openAsk({ item: it[0], meaning: '', sentence: it[0], sentenceKo: it[1] }); };
 
 /* ───────── 설정 ───────── */
 function renderSettings() {
@@ -1064,11 +1129,11 @@ async function driveWords(id) {
   let w = nextWord();
   for (;;) {
     if (!alive(id)) return;
-    const [en, ko, ex] = w;
+    const [en, ko, ex, exKo] = w;
     dSet('speak', 'New word', en, ko);
     await dSpeak(id, en); await sleep(250);
     await dSpeak(id, ko, { lang: 'ko' });
-    dSet('speak', null, en, ex);
+    dSet('speak', null, en, exKo ? `${ex}\n${exKo}` : ex);
     await dSpeak(id, `${ex} Your turn.`);
     let good = false, tries = 0;
     while (tries < 2) {

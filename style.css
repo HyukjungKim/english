@@ -308,3 +308,33 @@ button.stats{width:100%;text-align:left}
 .key-state.ok{color:var(--green)}
 .masked{-webkit-text-security:disc;text-security:disc}
 .key-state.bad{color:var(--red)}
+
+/* 단어 카드: 예문 해석, 질문 버튼 */
+.big-card{position:relative}
+.ex-ko{margin:-4px 0 0;color:var(--sub);font-size:15px}
+.ask-btn{position:absolute;top:14px;right:14px;height:34px;padding:0 14px;border-radius:17px;background:var(--blue-soft);color:var(--blue);font-size:14px;font-weight:700}
+.ask-btn:active{opacity:.6}
+#word-deck{flex:none}
+/* 질문 시트 */
+.sheet{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;justify-content:center}
+.sheet-card{background:var(--bg);width:100%;max-width:560px;max-height:88vh;border-radius:24px 24px 0 0;padding:16px 18px calc(var(--safe-b) + 16px);display:flex;flex-direction:column;gap:12px}
+.sheet-head{display:flex;justify-content:space-between;align-items:center}
+.sheet-head h3{margin:0;font-size:18px}
+.ask-ctx{background:var(--card);border-radius:16px;padding:12px 14px}
+.ask-ctx b{font-size:16px}.ask-ctx span{color:var(--sub);font-size:14px}
+.ask-ctx p{margin:4px 0 0;font-size:16px;font-weight:600}
+.ask-ctx small{color:var(--sub);font-size:14px}
+.ask-log{flex:1;min-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.ask-hint{color:var(--sub);font-size:14px;margin:4px 2px}
+.ask-msg{max-width:90%;padding:10px 14px;border-radius:18px;font-size:16px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.ask-msg.q{align-self:flex-end;background:var(--blue);color:#fff;border-bottom-right-radius:6px}
+.ask-msg.a{align-self:flex-start;background:var(--card);border-bottom-left-radius:6px;display:flex;gap:8px;align-items:flex-start}
+.ask-msg.a .say{flex:none;color:var(--blue);width:24px;height:24px}
+.ask-msg.a .say svg{width:18px;height:18px}
+.ask-msg.wait{color:var(--sub)}
+.ask-msg.err{align-self:center;color:var(--red);font-size:14px}
+.sheet textarea{flex:1;resize:none;font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:22px;padding:11px 16px;max-height:110px;outline:none}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row2 .soft{height:48px;font-size:15px}
+.row2 .soft.rec{background:var(--red);color:#fff}
+.d-sub{white-space:pre-line}
