@@ -366,7 +366,7 @@ function topicPrompt(drive) {
   const t = (TOPICS.find(t => t[0] === S.topic) || TOPICS[0]);
   const kid = S.child ? `the child (call them "${S.child}")` : 'the child';
   if (t[0] === 'dad') return `Activity: PARENT ROLE-PLAY. Each turn, describe ONE short, concrete everyday situation with ${kid} in simple English (e.g. "Your little one just threw the spoon on the floor." or "It's bedtime, but your child wants to keep playing."), then ask "What would you say?". Rotate through meals, sleep, bath, play, going out, feelings, safety, discipline, praise and comforting. Pick situations that fit the child's age. IMPORTANT: every answer from the learner is what they would say TO THEIR CHILD in that situation. It is never addressed to you, even when it is a question like "Are you okay?" or "Are you feeling good?". Never answer it as if it were said to you, and never reply "I'm good, thank you".
-For each answer: correct real language mistakes (especially word order) in the JSON fields. Then in "reply": (1) one short comment on whether it fits the situation and the goal (for example, stopping the behavior, naming the feeling, setting a gentle limit), (2) if it could be better for this situation, give one natural phrase a native parent would actually say, starting with "You could say:", (3) then present the next situation and ask "What would you say?".${(P.rp || []).length ? `\nSituations already practiced (do NOT repeat these or close variations; pick something different): ${P.rp.slice(-25).join('; ')}.` : ''}`;
+For each answer: correct real language mistakes (especially word order) in the JSON fields. Then in "reply": (1) one short comment on whether it fits the situation and the goal (for example, stopping the behavior, naming the feeling, setting a gentle limit), (2) if it could be better for this situation, give one natural phrase a native parent would actually say, starting with "You could say:", (3) then present the next situation and ask "What would you say?".${drive ? ' DRIVING: keep the whole reply under 45 words. One short sentence for each part. The next situation must be one short sentence.' : ''}${(P.rp || []).length ? `\nSituations already practiced (do NOT repeat these or close variations; pick something different): ${P.rp.slice(-25).join('; ')}.` : ''}`;
   if (t[0] === 'coach') return `Activity: PARENT COACH. The learner will often ask, in Korean or English, how to say something to ${kid} (e.g. "이거 만지지 마 영어로?"). In "reply", give 1-2 short, natural phrases a native-speaking parent actually uses with a toddler, then invite them to say it out loud ("Try saying it."). If they say a phrase, check it and suggest the most natural version. If they don't ask anything, suggest a useful everyday phrase for parenting and ask them to repeat it.`;
   return `Topic: ${t[2]}.`;
 }
@@ -1015,6 +1015,13 @@ function dSet(state, status, main, sub, mainHTML) {
   if (status != null) $('d-status').textContent = status;
   if (mainHTML != null) $('d-main').innerHTML = mainHTML; else if (main != null) $('d-main').textContent = main;
   if (sub != null) $('d-sub').textContent = sub;
+  if (main != null || mainHTML != null) {
+    // 글이 길면 글자를 줄이고, 맨 위부터 보이게
+    const n = $('d-main').textContent.length;
+    $('d-main').className = 'd-main' + (n > 220 ? ' xs' : n > 120 ? ' sm' : '');
+    $('drive').classList.toggle('long', n > 120);
+    $('d-text').scrollTop = 0;
+  }
 }
 const alive = id => D.active && D.run === id;
 async function dSpeak(id, text, opt = {}) {

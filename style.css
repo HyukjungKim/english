@@ -150,7 +150,7 @@ h2{font-size:18px;margin:0;font-weight:700;text-align:center}
 .d-seg button{height:52px;border-radius:14px;font-size:17px;font-weight:700;color:#8B95A1}
 .d-seg button.on{background:#3182F6;color:#fff}
 .d-exit{height:60px;padding:0 16px;border-radius:18px;background:#2B2D33;font-size:18px;font-weight:700;color:#fff}
-.d-stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;width:100%;color:#fff;padding:12px 4px}
+.d-stage{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;width:100%;color:#fff;padding:12px 4px;cursor:pointer;-webkit-user-select:none;user-select:none}
 .orb{width:150px;height:150px;border-radius:50%;background:#1C1D21;display:grid;place-items:center;position:relative;transition:background .3s}
 .orb span{width:64px;height:64px;border-radius:50%;background:#5C636B;transition:all .3s}
 .orb.listen{background:#0C2A57}.orb.listen span{background:#3182F6;animation:breathe 1.1s ease-in-out infinite}
@@ -348,3 +348,13 @@ button.stats{width:100%;text-align:left}
 .kbd-row input{flex:1;font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;outline:none}
 .kbd-row input:focus{border-color:var(--blue)}
 .kbd-row .soft{padding:0 18px;height:48px}
+
+/* 운전 모드: 긴 글은 글자 영역만 스크롤 */
+.d-text{flex:0 1 auto;min-height:0;width:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:0 4px}
+.d-text-in{display:flex;flex-direction:column;gap:14px;align-items:center}
+.d-main.sm{font-size:25px}
+.d-main.xs{font-size:21px;line-height:1.35}
+#drive.long .orb{width:84px;height:84px}
+#drive.long .orb span{width:36px;height:36px}
+#drive.long .d-stage{justify-content:flex-start;gap:12px}
+#drive.long .d-hint{display:none}

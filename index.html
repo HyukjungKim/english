@@ -295,13 +295,15 @@
     </div>
     <button class="d-exit" id="d-exit">Exit</button>
   </div>
-  <button class="d-stage" id="d-stage">
+  <div class="d-stage" id="d-stage" role="button" tabindex="0" aria-label="Tap to pause or continue">
     <div class="orb" id="d-orb"><span></span></div>
     <p class="d-status" id="d-status">Tap anywhere to start</p>
-    <p class="d-main" id="d-main"></p>
-    <p class="d-sub" id="d-sub"></p>
+    <div class="d-text" id="d-text"><div class="d-text-in">
+      <p class="d-main" id="d-main"></p>
+      <p class="d-sub" id="d-sub"></p>
+    </div></div>
     <p class="d-hint" id="d-hint">Voice commands: "next" · "repeat" · "slower" · "pause"</p>
-  </button>
+  </div>
 </div>
 
 <!-- 질문하기 -->
