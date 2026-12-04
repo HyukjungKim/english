@@ -186,15 +186,19 @@ let lastRecEnd = 0;
 // 아이폰: 인식기를 매번 새로 만들고 강제 중단(abort)하면, 다음 마이크가 표시만 켜지고 소리를 못 받는 경우가 있어요.
 // 그래서 인식기 하나를 계속 쓰고, 끄면 '완전히 꺼졌다(onend)'는 신호를 받은 뒤에만 다시 켜요.
 let SRI = null, srBusy = false, srIdleWaiters = [];
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function recognizer() {
-  if (!SRI) SRI = new SR();
+  SRI = new SR(); // 매번 새로 (이전 것은 완전히 꺼진 뒤에만)
   return SRI;
 }
+// 마이크 기록: 무엇이 언제 일어났는지 (문제 찾기용)
+let micLog = [], micT0 = 0;
+function mlog(ev) { micLog.push(`${((performance.now() - micT0) / 1000).toFixed(1)}s ${ev}`); if (micLog.length > 40) micLog.shift(); }
 function markIdle() { srBusy = false; lastRecEnd = performance.now(); const w = srIdleWaiters; srIdleWaiters = []; w.forEach(f => f()); }
 function whenIdle(maxWait = 1500) {
   if (!srBusy) return Promise.resolve();
   return new Promise(res => {
-    const t = setTimeout(() => { try { SRI && SRI.abort(); } catch {} markIdle(); }, maxWait); // 신호가 안 오면 정리하고 진행
+    const t = setTimeout(() => { mlog('no end signal, forcing'); try { SRI && SRI.abort(); } catch {} markIdle(); }, maxWait); // 신호가 안 오면 정리하고 진행
     srIdleWaiters.push(() => { clearTimeout(t); res(); });
   });
 }
@@ -203,6 +207,7 @@ let micDiag = {};
 function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, expect = '', lang = 'en-US' } = {}) {
   lastSRError = null;
   micDiag = { started: 0, audio: false, sound: false, results: false };
+  micLog = []; micT0 = performance.now(); mlog('listen');
   const wasPlaying = !!(synth && (synth.speaking || synth.pending)) || (actx && actx.state === 'running');
   quietAudio();
   const expectN = toks(expect).length;
@@ -220,6 +225,7 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
     };
     const finish = () => {
       if (ended) return; ended = true;
+      mlog('done: ' + (full() ? 'heard' : 'nothing'));
       // 말하기 전 걸린 시간(삐 소리 뒤 첫 소리까지)과 말한 시간
       lastListen = tFirst ? { l: Math.round(tFirst - t0), d: tLast - tFirst > 250 ? Math.round(tLast - tFirst) : null } : null;
       clearTimeout(silenceT); clearTimeout(waitT); clearTimeout(maxT);
@@ -241,12 +247,16 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
       rec = recognizer();
       const mySid = ++sid;
       const mine = () => mySid === sid && !ended;
-      rec.lang = lang; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
+      // 아이폰 Safari는 연속 듣기(continuous)를 여러 번 켜고 끄면 몇 번 뒤부터 글자가 안 나와요: 한 문장 모드로 듣고 앱이 이어 붙여요
+      rec.lang = lang; rec.interimResults = true; rec.continuous = !IS_IOS; rec.maxAlternatives = 1;
+      mlog('start #' + (micDiag.started + 1));
       const startedAt = performance.now(); let audioOn = false;
       micDiag.started++;
       let gotResult = false;
-      rec.onstart = () => { srBusy = true; };
-      rec.onaudiostart = () => { if (!mine()) return; audioOn = true; audioStartSeen = true; micDiag.audio = true; onState?.('on'); };
+      rec.onstart = () => { srBusy = true; mlog('on'); };
+      rec.onaudioend = () => mlog('audio off');
+      rec.onspeechend = () => mlog('speech end');
+      rec.onaudiostart = () => { mlog('mic on'); if (!mine()) return; audioOn = true; audioStartSeen = true; micDiag.audio = true; onState?.('on'); };
       rec.onsoundstart = () => {
         if (!mine()) return; micDiag.sound = true;
         // 소리는 들어오는데 3.5초가 지나도 글자가 안 나오면 인식이 멈춘 거예요: 껐다가 다시 켜요
@@ -257,7 +267,8 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
       setTimeout(() => { if (mine() && audioStartSeen && !audioOn && !tFirst) { noAudio++; try { rec.stop(); } catch {} } }, 2500);
       if (!audioStartSeen) setTimeout(() => { if (mine()) onState?.('on'); }, 700);
       rec.onresult = e => {
-        if (!mine()) return;
+        if (!mine()) { mlog('late words ignored'); return; }
+        if (!gotResult) mlog('words');
         gotResult = true;
         micDiag.results = true;
         let txt = '';
@@ -268,6 +279,7 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
         armSilence();
       };
       rec.onerror = e => {
+        mlog('error ' + e.error);
         if (!mine()) return;
         if (e.error === 'no-speech' || e.error === 'aborted') return; // 조용했을 뿐: onend에서 다시 들어요
         lastSRError = e.error;
@@ -276,6 +288,7 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
       };
       // 아이폰은 말이 잠깐 끊기면 인식을 스스로 끝내요. 아직 말하는 중이면 이어서 다시 들어요.
       rec.onend = () => {
+        mlog('end');
         markIdle();
         if (!mine()) return;
         done = full(); cur = '';
@@ -527,12 +540,18 @@ function setMic(btn) {
   document.querySelectorAll('.mic-big').forEach(b => b.classList.remove('rec'));
   micOwner = btn; if (btn) btn.classList.add('rec');
 }
+function showMicLog(btn) {
+  let el = btn.nextElementSibling;
+  if (!el || !el.classList.contains('miclog')) { el = document.createElement('p'); el.className = 'miclog'; btn.after(el); }
+  el.hidden = !S.micDebug; el.textContent = S.micDebug ? micLog.join(' · ') : '';
+}
 async function micListen(btn, onInterim) {
   if (micOwner === btn && activeRec) { stopListen(false); return null; }
   setMic(btn);
   const label = btn.querySelector('span'); const orig = label.textContent; label.textContent = 'Starting mic…';
   const t = await listen({ onInterim, waitMs: 10000, silenceMs: 2200, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : label.textContent; } });
   label.textContent = orig; setMic(null);
+  showMicLog(btn);
   return t;
 }
 
@@ -873,7 +892,7 @@ function renderSettings() {
   renderSayChips();
   $('set-key').value = S.key; $('set-model').value = S.model; $('set-level').value = S.level;
   $('set-rate').value = S.rate; $('rate-val').textContent = S.rate.toFixed(2) + 'x';
-  $('set-repeat').checked = S.repeatFix; $('set-ko').checked = S.koExplain; $('set-auto').checked = S.autoRead; $('set-explain-ko').checked = !!S.explainKo;
+  $('set-repeat').checked = S.repeatFix; $('set-ko').checked = S.koExplain; $('set-auto').checked = S.autoRead; $('set-explain-ko').checked = !!S.explainKo; $('set-micdebug').checked = !!S.micDebug;
   loadVoices();
 }
 // 붙여넣는 순간 바로 저장 (화면을 그냥 나가도 남도록)
@@ -906,6 +925,7 @@ $('set-repeat').onchange = e => { S.repeatFix = e.target.checked; saveS(); };
 $('set-ko').onchange = e => { S.koExplain = e.target.checked; saveS(); };
 $('set-auto').onchange = e => { S.autoRead = e.target.checked; saveS(); };
 $('set-explain-ko').onchange = e => { S.explainKo = e.target.checked; saveS(); };
+$('set-micdebug').onchange = e => { S.micDebug = e.target.checked; saveS(); };
 $('set-credit').onchange = e => {
   const v = parseFloat(String(e.target.value).replace(/[^0-9.]/g, ''));
   S.credit = v > 0 ? v : 0; S.creditSince = Date.now(); saveS(); renderCredit();
@@ -941,7 +961,8 @@ $('mic-test').onclick = async () => {
   const t = await listen({ waitMs: 7000, silenceMs: 1500, onState: st => { if (st === 'on') out.textContent = 'Mic is on. Say "Good morning" now…'; }, onInterim: x => out.textContent = 'Hearing: ' + x });
   const d = micDiag, yn = b => b ? 'yes' : 'no';
   const steps = `Mic started: ${yn(d.started)} · Mic on: ${audioStartSeen || d.audio ? yn(d.audio) : 'unknown'} · Sound: ${yn(d.sound || d.results)} · Words: ${yn(d.results)}`;
-  out.textContent = (t ? `It works. Heard: "${t}"` : MIC_HELP[lastSRError] || (lastSRError ? `Error: ${lastSRError}` : (audioStartSeen && !d.audio) ? MIC_HELP['no-audio'] : d.sound ? 'The mic heard sound but no words. Speak a little closer and clearer.' : "Didn't hear anything. Check that Dictation is on and try a little louder.")) + '\n' + steps;
+  const log = '\n' + micLog.join(' · ');
+  out.textContent = (t ? `It works. Heard: "${t}"` : MIC_HELP[lastSRError] || (lastSRError ? `Error: ${lastSRError}` : (audioStartSeen && !d.audio) ? MIC_HELP['no-audio'] : d.sound ? 'The mic heard sound but no words. Speak a little closer and clearer.' : "Didn't hear anything. Check that Dictation is on and try a little louder.")) + '\n' + steps + log;
 };
 $('set-test').onclick = async () => {
   if (!setKeyFrom($('set-key').value)) $('set-key').value = S.key;

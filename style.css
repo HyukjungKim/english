@@ -339,3 +339,4 @@ button.stats{width:100%;text-align:left}
 .row2 .soft.rec{background:var(--red);color:#fff}
 .d-sub{white-space:pre-line}
 #mic-test-out{white-space:pre-line}
+.miclog{margin:-4px 0 0;font-size:12px;line-height:1.4;color:var(--sub);font-family:ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
