@@ -711,13 +711,16 @@ $('say-mic').onclick = async () => {
   const t = await micListen($('say-mic'), s => $('say-heard').textContent = s);
   if (t == null) return;
   if (!t) { $('say-heard').textContent = "Didn't catch that"; return; }
+  checkSay(target, t);
+};
+function checkSay(target, t) {
   const g = grade(target, t);
   $('say-en').innerHTML = g.html; $('say-heard').textContent = 'Heard: ' + t;
   scoreBadge($('say-score'), g.score);
   if (S.saySrc.startsWith('p:') || S.saySrc === 'new') ratePhrase(target, g.score >= 85);
   logAttempt({ k: S.saySrc === 'base' ? 'sentence' : S.saySrc === 'fix' ? 'fix' : 'phrase', tg: target, h: t, s: g.score, m: g.missed });
   P.said++; if (g.score >= 90) P.perfect++; markToday(); saveP();
-};
+}
 
 /* ───────── 발음 교정 ───────── */
 // 한 소리의 연습 항목: 단어 → 짝 단어(헷갈리는 소리와 비교) → 문장
@@ -767,6 +770,9 @@ $('sound-mic').onclick = async () => {
   const t = await micListen($('sound-mic'), s => $('sound-heard').textContent = s);
   if (t == null) return;
   if (!t) { $('sound-heard').textContent = "Didn't catch that"; return; }
+  checkSoundTouch(it, t);
+};
+function checkSoundTouch(it, t) {
   const res = checkSound(it, t);
   if (res.html) $('sound-en').innerHTML = res.html;
   $('sound-heard').textContent = 'Heard: ' + t;
@@ -774,7 +780,22 @@ $('sound-mic').onclick = async () => {
   sc.className = 'score ' + (res.ok ? 'good' : 'bad'); sc.textContent = soundFeedback(it, res, t);
   recordSound(S.soundId, res.ok);
   logAttempt({ k: 'sound', x: S.soundId, tg: it.target, h: t, s: res.ok ? 100 : (res.score || 0), m: res.ok ? [] : [it.target] });
-};
+}
+
+/* ───────── 키보드 받아쓰기: 앱 마이크가 안 될 때 ───────── */
+// 아이폰 키보드의 🎤(받아쓰기)는 앱 음성 인식과 다른 경로라 대부분 동작해요. 쓴 글자로 똑같이 채점해요.
+function addKeyboardDictation(micBtn, onText) {
+  const wrap = document.createElement('div'); wrap.className = 'kbd';
+  wrap.innerHTML = `<button type="button" class="kbd-open">Mic not working? Use the keyboard mic</button>
+    <form class="kbd-row" hidden><input type="text" autocomplete="off" autocorrect="off" autocapitalize="sentences" enterkeyhint="done" placeholder="Tap, then 🎤 on the keyboard"><button class="soft" type="submit">Check</button></form>`;
+  micBtn.after(wrap);
+  const form = wrap.querySelector('form'), inp = wrap.querySelector('input');
+  wrap.querySelector('.kbd-open').onclick = () => { form.hidden = !form.hidden; if (!form.hidden) { resetMic(); inp.focus(); } };
+  form.onsubmit = e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; inp.value = ''; inp.blur(); onText(t); };
+}
+addKeyboardDictation($('word-mic'), t => checkWord(t));
+addKeyboardDictation($('say-mic'), t => { const target = curSay(); if (target) checkSay(target, t); });
+addKeyboardDictation($('sound-mic'), t => checkSoundTouch(curSoundItem(), t));
 
 /* ───────── 육아 표현 간격 반복 ───────── */
 function phraseState(en) { return P.phrases[en] || { box: 0, due: 0 }; }
@@ -832,11 +853,14 @@ $('word-mic').onclick = async () => {
   const t = await micListen($('word-mic'), s => $('word-heard').textContent = s);
   if (t == null) return;
   if (!t) { $('word-heard').textContent = "Didn't catch that"; return; }
+  checkWord(t);
+};
+function checkWord(t) {
   const g = grade(curWord[2], t);
   logAttempt({ k: 'word', tg: curWord[2], h: t, s: g.score, m: g.missed });
   $('word-ex').innerHTML = `<span class="en" style="font-size:19px;font-weight:600">${g.html}</span>`;
   $('word-heard').textContent = `${g.score} · Heard: ${t}`;
-};
+}
 
 /* ───────── 질문하기: 예문에 대해 Claude에게 묻기 ───────── */
 const ASK_SCHEMA = { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false };
