@@ -170,15 +170,21 @@ function logAttempt(e) {
 }
 // 문장이 아직 이어질 것 같은 끝말 (이 단어로 끝나면 조금 더 기다려요)
 const CONT_WORDS = new Set('and but so or because if when then the a an to of with for in on at my your his her our their this that is are was were be i you we he she it they um uh like just very really not can could would should will'.split(' '));
-function listen({ maxMs = 30000, waitMs = 9000, silenceMs = 1600, onInterim } = {}) {
+function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, expect = '' } = {}) {
   lastSRError = null;
+  const expectN = toks(expect).length;
+  maxMs = maxMs || Math.max(30000, expectN * 1000 + 10000);
   return new Promise(resolve => {
     if (!SR) { toast("This browser doesn't support speech recognition. Please open the app in Safari."); return resolve(''); }
     let done = '', cur = '', ended = false, silenceT = null, rec = null;
     const t0 = performance.now(); let tFirst = 0, tLast = 0;
     const full = () => (done + ' ' + cur).replace(/\s+/g, ' ').trim();
     // 잠깐 멈춤이 아니라 정말 말을 마쳤는지: 끝 단어가 이어지는 말이면 더 오래 기다려요
-    const quietNeeded = () => { const w = toks(full()).pop(); return w && CONT_WORDS.has(w) ? silenceMs * 1.8 : silenceMs; };
+    const quietNeeded = () => {
+      const ws = toks(full()), w = ws[ws.length - 1];
+      if (expectN && ws.length < expectN * 0.8) return Math.max(silenceMs * 2, 3000); // 따라 말하는 중: 아직 덜 말했어요
+      return w && CONT_WORDS.has(w) ? silenceMs * 1.8 : silenceMs;
+    };
     const finish = () => {
       if (ended) return; ended = true;
       // 말하기 전 걸린 시간(삐 소리 뒤 첫 소리까지)과 말한 시간
@@ -845,11 +851,23 @@ async function dSpeak(id, text, opt = {}) {
   await speak(text, opt);
   if (!alive(id)) throw 'stop';
 }
-async function dListen(id, status = 'Listening', silenceMs = 1500) {
+function splitForRepeat(text) {
+  // 문장 단위로 나누고, 너무 짧은 건 붙이고, 너무 긴 건 쉼표에서 나눠요
+  const sents = String(text).match(/[^.!?]+[.!?]*/g)?.map(x => x.trim()).filter(Boolean) || [String(text)];
+  const out = [];
+  for (const sn of sents) {
+    const pieces = toks(sn).length > 16 ? sn.split(/,\s*/).map((x, i, a) => x + (i < a.length - 1 ? ',' : '')) : [sn];
+    for (const pc of pieces) {
+      if (out.length && toks(out[out.length - 1]).length < 4) out[out.length - 1] += ' ' + pc; else out.push(pc);
+    }
+  }
+  return out.length ? out : [String(text)];
+}
+async function dListen(id, status = 'Listening', silenceMs = 1500, expect = '') {
   if (!alive(id)) throw 'stop';
   beep(880, 0.1); await sleep(180);
   dSet('listen', status);
-  const t = await listen({ waitMs: 8000, silenceMs, onInterim: s => { if (alive(id)) $('d-sub').textContent = s; } });
+  const t = await listen({ waitMs: 8000, silenceMs, expect, onInterim: s => { if (alive(id)) $('d-sub').textContent = s; } });
   if (!alive(id)) throw 'stop';
   if (MIC_HELP[lastSRError]) throw new Error('MIC:' + lastSRError);
   await sleep(300); // 아이폰이 녹음에서 재생으로 바뀔 시간
@@ -889,15 +907,30 @@ async function driveTalk(id) {
       await dSpeak(id, `Small fix. ${r.corrected}`, { rate: Math.max(0.6, S.rate - 0.05) });
       if (S.koExplain && r.explanation_ko) { dSet('fix', 'Why', null, r.explanation_ko); await dSpeak(id, r.explanation_ko, { lang: S.explainKo ? 'ko' : 'en' }); }
       if (S.repeatFix) {
-        await dSpeak(id, S.koExplain && r.explanation_ko ? `Say it with me. ${r.corrected}` : 'Say it with me.');
-        dSet('listen', null, r.corrected, '');
-        const t = await dListen(id, 'Repeat after me');
-        if (t && !command(t)) {
-          const g = grade(r.corrected, t);
-          logAttempt({ k: 'fixrepeat', tg: r.corrected, h: t, s: g.score, m: g.missed });
-          dSet('speak', null, null, 'Heard: ' + t, g.html);
-          lead = g.score >= 85 ? 'Perfect!' : 'Good try!';
+        // 긴 교정 문장은 한 부분씩 따라 해요 (한 번에 다 외워 말하기는 어려우니까요)
+        const parts = splitForRepeat(r.corrected), scores = [];
+        if (parts.length > 1) await dSpeak(id, "Let's say it one part at a time.");
+        else await dSpeak(id, S.koExplain && r.explanation_ko ? `Say it with me. ${r.corrected}` : 'Say it with me.');
+        for (let i = 0; i < parts.length; i++) {
+          const part = parts[i], label = parts.length > 1 ? `Part ${i + 1} of ${parts.length}` : 'Repeat after me';
+          let best = null;
+          for (let tryN = 0; tryN < 2; tryN++) {
+            if (parts.length > 1 || tryN > 0) { dSet('speak', label, part, ''); await dSpeak(id, part, { rate: tryN ? Math.max(0.6, S.rate - 0.15) : S.rate }); }
+            dSet('listen', label, part, '');
+            const t = await dListen(id, label, 1800, part);
+            const cmd = t ? command(t) : null;
+            if (cmd === 'pause') { dPause(); return; }
+            if (!t || cmd) break;
+            const g = grade(part, t);
+            logAttempt({ k: 'fixrepeat', tg: part, h: t, s: g.score, m: g.missed });
+            dSet('speak', label, null, 'Heard: ' + t, g.html);
+            best = Math.max(best ?? 0, g.score);
+            if (g.score >= 80) break;
+            if (tryN === 0) await dSpeak(id, 'Once more.');
+          }
+          if (best != null) scores.push(best);
         }
+        if (scores.length) { const a = scores.reduce((x, y) => x + y, 0) / scores.length; lead = a >= 85 ? 'Perfect!' : a >= 65 ? 'Nice job!' : 'Good try!'; }
       }
     }
     D.lastReply = r.reply.replace(/^Let's pick up where we left off\. /, '');
@@ -950,7 +983,7 @@ async function driveSay(id) {
     if (seen) {
       dSet('think', 'Say it in English', ko, cat || '');
       await dSpeak(id, ko, { lang: 'ko' });
-      const t = await dListen(id, 'Say it in English');
+      const t = await dListen(id, 'Say it in English', 1500, en);
       const cmd = t ? command(t) : null;
       if (cmd === 'pause') { dPause(); return; }
       if (cmd === 'next') { continue; }
@@ -966,7 +999,7 @@ async function driveSay(id) {
       dSet('speak', 'Listen and repeat', en, ko);
       if (!seen && tries === 0 && ko) await dSpeak(id, ko, { lang: 'ko' });
       await dSpeak(id, en, { rate });
-      const t = await dListen(id, 'Repeat after me');
+      const t = await dListen(id, 'Repeat after me', 1500, en);
       const cmd = t ? command(t) : null;
       if (cmd === 'pause') { dPause(); return; }
       if (cmd === 'next') break;
@@ -1002,7 +1035,7 @@ async function driveSound(id) {
       dSet('speak', it.kind === 'pair' ? `Not "${it.other}"` : 'Listen', it.target, it.other ? `Easy to confuse with ${it.other}` : '');
       if (it.other && tries === 0) { await dSpeak(id, it.target, { rate: 0.8 }); await sleep(200); await dSpeak(id, 'not', { rate: 1 }); await dSpeak(id, it.other, { rate: 0.8 }); await sleep(200); }
       await dSpeak(id, it.target, { rate: it.kind === 'sentence' ? S.rate : 0.8 });
-      const t = await dListen(id, 'Your turn');
+      const t = await dListen(id, 'Your turn', 1500, it.kind === 'sentence' ? it.target : '');
       const cmd = t ? command(t) : null;
       if (cmd === 'pause') { dPause(); return; }
       if (cmd === 'next') break;
@@ -1040,7 +1073,7 @@ async function driveWords(id) {
     let good = false, tries = 0;
     while (tries < 2) {
       dSet('listen', null, ex, ko);
-      const t = await dListen(id, 'Repeat the example');
+      const t = await dListen(id, 'Repeat the example', 1500, ex);
       const cmd = t ? command(t) : null;
       if (cmd === 'pause') { dPause(); return; }
       if (cmd === 'next') break;
