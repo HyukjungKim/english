@@ -139,8 +139,15 @@ function unlockAudio() {
   } catch {}
   try { if (synth) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); } } catch {}
 }
+// 마이크를 켜기 전에 소리 장치를 쉬게 해요 (아이폰은 재생과 녹음이 겹치면 마이크가 소리를 못 받을 수 있어요)
+function quietAudio() {
+  try { if (synth && (synth.speaking || synth.pending)) synth.cancel(); } catch {}
+  try { if (actx && actx.state === 'running') actx.suspend(); } catch {}
+}
+let beepOff = null;
 function beep(freq = 880, dur = 0.12, vol = 0.18) {
   if (!actx) return;
+  try { if (actx.state === 'suspended') actx.resume(); clearTimeout(beepOff); beepOff = setTimeout(() => { try { actx.suspend(); } catch {} }, (dur + 0.25) * 1000); } catch {}
   try {
     const o = actx.createOscillator(), g = actx.createGain();
     o.type = 'sine'; o.frequency.value = freq;
@@ -159,7 +166,8 @@ let lastSRError = null;
 const MIC_HELP = {
   'service-not-allowed': 'Speech recognition is turned off. Turn on Dictation: Settings > General > Keyboard > Enable Dictation. Also check Screen Time > Content & Privacy > Allowed Apps > Siri & Dictation. (service-not-allowed)',
   'not-allowed': 'Speech recognition was blocked. Check Settings > Privacy & Security > Speech Recognition and Microphone, then fully close and reopen Speak. (not-allowed)',
-  'audio-capture': "Couldn't use the microphone. Another app (a call or a music app) may be using it. (audio-capture)"
+  'audio-capture': "Couldn't use the microphone. Another app (a call or a music app) may be using it. (audio-capture)",
+  'no-audio': "The microphone didn't turn on. If the phone is connected to the car or earphones by Bluetooth, the app may be using that mic: try again with Bluetooth off. Also close apps that use the mic (calls, voice memos, navigation voice). (no-audio)"
 };
 const takeListen = () => { const x = lastListen; lastListen = null; return x || {}; };
 
@@ -175,8 +183,13 @@ function logAttempt(e) {
 // 문장이 아직 이어질 것 같은 끝말 (이 단어로 끝나면 조금 더 기다려요)
 const CONT_WORDS = new Set('and but so or because if when then the a an to of with for in on at my your his her our their this that is are was were be i you we he she it they um uh like just very really not can could would should will'.split(' '));
 let lastRecEnd = 0;
-function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, expect = '', lang = 'en-US' } = {}) {
+let audioStartSeen = false; // 이 기기가 '마이크 켜짐' 신호를 주는지
+let micDiag = {};
+function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, expect = '', lang = 'en-US' } = {}) {
   lastSRError = null;
+  micDiag = { started: 0, audio: false, sound: false, results: false };
+  const wasPlaying = !!(synth && (synth.speaking || synth.pending)) || (actx && actx.state === 'running');
+  quietAudio();
   const expectN = toks(expect).length;
   maxMs = maxMs || Math.max(30000, expectN * 1000 + 10000);
   return new Promise(resolve => {
@@ -209,8 +222,17 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, expect = ''
       if (ended) return;
       rec = new SR();
       rec.lang = lang; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
-      const startedAt = performance.now();
+      const startedAt = performance.now(); let audioOn = false;
+      micDiag.started++;
+      rec.onaudiostart = () => { audioOn = true; audioStartSeen = true; micDiag.audio = true; onState?.('on'); };
+      rec.onsoundstart = () => { micDiag.sound = true; };
+      rec.onspeechstart = () => { onState?.('hearing'); };
+      // '마이크 켜짐' 신호를 주는 기기인데 2.5초가 지나도 안 오면, 마이크가 실제로 안 켜진 거예요: 다시 켜요
+      setTimeout(() => { if (!ended && audioStartSeen && !audioOn && !tFirst && rec && rec._id === myId) { noAudio++; try { rec.abort(); } catch {} } }, 2500);
+      const myId = rec._id = Math.random();
+      if (!audioStartSeen) setTimeout(() => { if (!ended) onState?.('on'); }, 700);
       rec.onresult = e => {
+        micDiag.results = true;
         let txt = '';
         for (let i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript + (e.results[i].isFinal ? ' ' : '');
         cur = txt.trim();
@@ -232,14 +254,16 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, expect = ''
         const now = performance.now();
         // 켜지자마자 꺼지면 마이크가 아직 준비가 안 된 거예요: 조금 더 쉬었다가 다시
         quickEnds = now - startedAt < 400 && !tFirst ? quickEnds + 1 : 0;
+        if (noAudio >= 3) { lastSRError = 'no-audio'; toast(MIC_HELP['no-audio'], 7000); return finish(); }
         const keepGoing = now - t0 < maxMs && (tFirst ? now - tLast < quietNeeded() : now - t0 < waitMs + 2000);
         if (keepGoing) setTimeout(startRec, quickEnds ? Math.min(1200, 300 * quickEnds) : 250); else finish();
       };
       try { rec.start(); } catch { setTimeout(() => { try { rec.start(); } catch { finish(); } }, 500); }
     };
-    let quickEnds = 0;
-    // 바로 전에 마이크를 껐다면 아이폰이 놓을 시간을 주고 켜요
-    setTimeout(startRec, Math.max(0, 450 - (performance.now() - lastRecEnd)));
+    let quickEnds = 0, noAudio = 0;
+    // 버튼을 누르자마자 켜요. 방금까지 소리를 내고 있었거나 마이크를 막 껐다면 아이폰이 바꿀 틈을 조금 줘요.
+    const gap = Math.max(wasPlaying ? 350 : 0, 300 - (performance.now() - lastRecEnd));
+    if (gap > 0) setTimeout(startRec, gap); else startRec();
   });
 }
 function stopListen(cancel) { if (activeRec) { cancel ? activeRec.cancel() : activeRec.stop(); } }
@@ -474,9 +498,9 @@ function setMic(btn) {
 }
 async function micListen(btn, onInterim) {
   if (micOwner === btn) { stopListen(false); return null; }
-  stopSpeak(); unlockAudio(); setMic(btn);
-  const label = btn.querySelector('span'); const orig = label.textContent; label.textContent = 'Listening… tap again to stop';
-  const t = await listen({ onInterim, waitMs: 10000, silenceMs: 2200 });
+  setMic(btn);
+  const label = btn.querySelector('span'); const orig = label.textContent; label.textContent = 'Starting mic…';
+  const t = await listen({ onInterim, waitMs: 10000, silenceMs: 2200, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : label.textContent; } });
   label.textContent = orig; setMic(null);
   return t;
 }
@@ -800,7 +824,7 @@ $('ask-close').onclick = () => { stopListen(true); stopSpeak(); $('ask').hidden 
 $('ask').addEventListener('click', e => { if (e.target.id === 'ask') $('ask-close').click(); });
 async function askByVoice(btn, lang) {
   if (btn.classList.contains('rec')) { stopListen(false); return; }
-  stopSpeak(); unlockAudio(); btn.classList.add('rec'); const orig = btn.textContent; btn.textContent = 'Listening… tap to stop';
+  btn.classList.add('rec'); const orig = btn.textContent; btn.textContent = 'Listening… tap to stop';
   const t = await listen({ lang, waitMs: 10000, silenceMs: 2200, onInterim: x => $('ask-input').value = x });
   btn.classList.remove('rec'); btn.textContent = orig;
   if (t) sendAsk(t); else toast("I couldn't hear you. Try again.");
@@ -881,10 +905,12 @@ $('child-say-test').onclick = () => { unlockAudio(); stopSpeak(); const n = S.ch
 $('mic-test').onclick = async () => {
   const out = $('mic-test-out');
   if (!SR) { out.textContent = 'Speech recognition is not available here. Open Speak in Safari.'; return; }
-  stopSpeak(); unlockAudio();
-  out.textContent = 'Say "Good morning" now…';
-  const t = await listen({ waitMs: 6000, silenceMs: 1500, onInterim: x => out.textContent = 'Hearing: ' + x });
-  out.textContent = t ? `It works. Heard: "${t}"` : MIC_HELP[lastSRError] || (lastSRError ? `Error: ${lastSRError}` : "Didn't hear anything. Try again a little louder.");
+  
+  out.textContent = 'Starting mic…';
+  const t = await listen({ waitMs: 7000, silenceMs: 1500, onState: st => { if (st === 'on') out.textContent = 'Mic is on. Say "Good morning" now…'; }, onInterim: x => out.textContent = 'Hearing: ' + x });
+  const d = micDiag, yn = b => b ? 'yes' : 'no';
+  const steps = `Mic started: ${yn(d.started)} · Mic on: ${audioStartSeen || d.audio ? yn(d.audio) : 'unknown'} · Sound: ${audioStartSeen || d.sound ? yn(d.sound) : 'unknown'} · Words: ${yn(d.results)}`;
+  out.textContent = (t ? `It works. Heard: "${t}"` : MIC_HELP[lastSRError] || (lastSRError ? `Error: ${lastSRError}` : (audioStartSeen && !d.audio) ? MIC_HELP['no-audio'] : d.sound ? 'The mic heard sound but no words. Speak a little closer and clearer.' : "Didn't hear anything. Check that Dictation is on and try a little louder.")) + '\n' + steps;
 };
 $('set-test').onclick = async () => {
   if (!setKeyFrom($('set-key').value)) $('set-key').value = S.key;
