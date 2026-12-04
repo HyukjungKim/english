@@ -940,7 +940,7 @@ $('mic-test').onclick = async () => {
   out.textContent = 'Starting mic…';
   const t = await listen({ waitMs: 7000, silenceMs: 1500, onState: st => { if (st === 'on') out.textContent = 'Mic is on. Say "Good morning" now…'; }, onInterim: x => out.textContent = 'Hearing: ' + x });
   const d = micDiag, yn = b => b ? 'yes' : 'no';
-  const steps = `Mic started: ${yn(d.started)} · Mic on: ${audioStartSeen || d.audio ? yn(d.audio) : 'unknown'} · Sound: ${audioStartSeen || d.sound ? yn(d.sound) : 'unknown'} · Words: ${yn(d.results)}`;
+  const steps = `Mic started: ${yn(d.started)} · Mic on: ${audioStartSeen || d.audio ? yn(d.audio) : 'unknown'} · Sound: ${yn(d.sound || d.results)} · Words: ${yn(d.results)}`;
   out.textContent = (t ? `It works. Heard: "${t}"` : MIC_HELP[lastSRError] || (lastSRError ? `Error: ${lastSRError}` : (audioStartSeen && !d.audio) ? MIC_HELP['no-audio'] : d.sound ? 'The mic heard sound but no words. Speak a little closer and clearer.' : "Didn't hear anything. Check that Dictation is on and try a little louder.")) + '\n' + steps;
 };
 $('set-test').onclick = async () => {
