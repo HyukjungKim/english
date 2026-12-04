@@ -132,10 +132,11 @@ function stopSpeak() { try { synth?.cancel(); } catch {} }
 
 /* ───────── 음성: 알림음 ───────── */
 let actx = null;
-function unlockAudio() {
+// 웹 오디오(띵 소리)는 운전 모드에서만 써요. 아이폰은 마이크 직후 웹 오디오가 켜지면 오디오를 재생 전용으로 바꿔서,
+// 그 뒤로 마이크가 표시만 켜지고 소리를 못 받는 경우가 있어요.
+function unlockAudio(withBeep = false) {
   try {
-    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-    if (actx.state === 'suspended') actx.resume();
+    if (withBeep) { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); }
   } catch {}
   try { if (synth) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); } } catch {}
 }
@@ -540,10 +541,17 @@ function setMic(btn) {
   document.querySelectorAll('.mic-big').forEach(b => b.classList.remove('rec'));
   micOwner = btn; if (btn) btn.classList.add('rec');
 }
-function showMicLog(btn) {
+function showMicLog(btn, heard) {
   let el = btn.nextElementSibling;
-  if (!el || !el.classList.contains('miclog')) { el = document.createElement('p'); el.className = 'miclog'; btn.after(el); }
-  el.hidden = !S.micDebug; el.textContent = S.micDebug ? micLog.join(' · ') : '';
+  if (!el || !el.classList.contains('miclog')) { el = document.createElement('div'); el.className = 'miclog'; btn.after(el); }
+  el.innerHTML = '';
+  if (heard === '') {
+    // 못 들었을 때: 앱을 그 화면 그대로 다시 열어 마이크를 초기화
+    const b = document.createElement('button'); b.className = 'reset-mic'; b.textContent = "Didn't hear you? Reset the mic";
+    b.onclick = () => location.reload(); el.appendChild(b);
+  }
+  if (S.micDebug) { const p = document.createElement('p'); p.textContent = micLog.join(' · '); el.appendChild(p); }
+  el.hidden = !el.childNodes.length;
 }
 async function micListen(btn, onInterim) {
   if (micOwner === btn && activeRec) { stopListen(false); return null; }
@@ -551,7 +559,7 @@ async function micListen(btn, onInterim) {
   const label = btn.querySelector('span'); const orig = label.textContent; label.textContent = 'Starting mic…';
   const t = await listen({ onInterim, waitMs: 10000, silenceMs: 2200, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : label.textContent; } });
   label.textContent = orig; setMic(null);
-  showMicLog(btn);
+  showMicLog(btn, t);
   return t;
 }
 
@@ -709,7 +717,6 @@ $('say-mic').onclick = async () => {
   if (S.saySrc.startsWith('p:') || S.saySrc === 'new') ratePhrase(target, g.score >= 85);
   logAttempt({ k: S.saySrc === 'base' ? 'sentence' : S.saySrc === 'fix' ? 'fix' : 'phrase', tg: target, h: t, s: g.score, m: g.missed });
   P.said++; if (g.score >= 90) P.perfect++; markToday(); saveP();
-  beep(g.score >= 90 ? 1046 : 440, 0.15);
 };
 
 /* ───────── 발음 교정 ───────── */
@@ -767,7 +774,6 @@ $('sound-mic').onclick = async () => {
   sc.className = 'score ' + (res.ok ? 'good' : 'bad'); sc.textContent = soundFeedback(it, res, t);
   recordSound(S.soundId, res.ok);
   logAttempt({ k: 'sound', x: S.soundId, tg: it.target, h: t, s: res.ok ? 100 : (res.score || 0), m: res.ok ? [] : [it.target] });
-  beep(res.ok ? 1046 : 440, 0.15);
 };
 
 /* ───────── 육아 표현 간격 반복 ───────── */
@@ -830,7 +836,6 @@ $('word-mic').onclick = async () => {
   logAttempt({ k: 'word', tg: curWord[2], h: t, s: g.score, m: g.missed });
   $('word-ex').innerHTML = `<span class="en" style="font-size:19px;font-weight:600">${g.html}</span>`;
   $('word-heard').textContent = `${g.score} · Heard: ${t}`;
-  beep(g.score >= 90 ? 1046 : 440, 0.15);
 };
 
 /* ───────── 질문하기: 예문에 대해 Claude에게 묻기 ───────── */
@@ -1014,7 +1019,6 @@ async function dListen(id, status = 'Listening', silenceMs = 1500, expect = '') 
   if (!alive(id)) throw 'stop';
   if (MIC_HELP[lastSRError]) throw new Error('MIC:' + lastSRError);
   await sleep(300); // 아이폰이 녹음에서 재생으로 바뀔 시간
-  beep(660, 0.08);
   return t;
 }
 function command(t) {
@@ -1134,7 +1138,7 @@ async function driveSay(id) {
         const g = grade(en, t);
         logAttempt({ k: 'phrase', r: 1, tg: en, h: t, s: g.score, m: g.missed });
         dSet('speak', `Score ${g.score}`, null, 'Heard: ' + t, g.html);
-        if (g.score >= 85) { beep(1046, 0.18); await dSpeak(id, 'Perfect!'); ratePhrase(en, true); P.said++; P.perfect++; saveP(); markToday(); await sleep(300); continue; }
+        if (g.score >= 85) { await dSpeak(id, 'Perfect!'); ratePhrase(en, true); P.said++; P.perfect++; saveP(); markToday(); await sleep(300); continue; }
       }
       await dSpeak(id, 'Listen.');
     }
@@ -1154,7 +1158,7 @@ async function driveSay(id) {
       logAttempt({ k: 'phrase', tg: en, h: t, s: g.score, m: g.missed });
       P.said++; markToday();
       dSet('speak', `Score ${g.score}`, null, 'Heard: ' + t, g.html);
-      if (g.score >= 85) { good = true; P.perfect++; beep(1046, 0.18); await dSpeak(id, ['Perfect!', 'Great job!', 'Nice!'][Math.floor(Math.random() * 3)]); }
+      if (g.score >= 85) { good = true; P.perfect++; await dSpeak(id, ['Perfect!', 'Great job!', 'Nice!'][Math.floor(Math.random() * 3)]); }
       else if (tries < 3) {
         const miss = g.missed.slice(0, 3);
         await dSpeak(id, miss.length ? `Almost. Listen to ${miss.join(', ')}.` : 'Almost. Once more.');
@@ -1188,7 +1192,7 @@ async function driveSound(id) {
       recordSound(snd.id, res.ok);
       logAttempt({ k: 'sound', x: snd.id, tg: it.target, h: t, s: res.ok ? 100 : (res.score || 0), m: res.ok ? [] : [it.target] });
       dSet(res.ok ? 'speak' : 'fix', soundFeedback(it, res, t), null, 'Heard: ' + t, res.html || null);
-      if (res.ok) { beep(1046, 0.18); await dSpeak(id, ['Perfect!', 'Clear!', 'Great!'][Math.floor(Math.random() * 3)]); done = true; }
+      if (res.ok) { await dSpeak(id, ['Perfect!', 'Clear!', 'Great!'][Math.floor(Math.random() * 3)]); done = true; }
       else if (tries >= 3) { await dSpeak(id, "Let's move on."); done = true; }
       else if (res.confused) { await dSpeak(id, `I heard ${it.other}.`); await dSpeak(id, tipOf(snd).split('.')[0] + '.', { lang: S.explainKo ? 'ko' : 'en' }); }
       else await dSpeak(id, 'Try again.');
@@ -1228,7 +1232,7 @@ async function driveWords(id) {
       logAttempt({ k: 'word', tg: ex, h: t, s: g.score, m: g.missed });
       const hasWord = canon(en).every(x => canon(t).includes(x));
       dSet('speak', `Score ${g.score}`, null, 'Heard: ' + t, g.html);
-      if (hasWord && g.score >= 75) { good = true; beep(1046, 0.18); await dSpeak(id, 'Great!'); break; }
+      if (hasWord && g.score >= 75) { good = true; await dSpeak(id, 'Great!'); break; }
       if (tries < 2) { await dSpeak(id, `Listen. ${en}. ${ex}`, { rate: 0.75 }); }
     }
     rateWord(en, good);
@@ -1261,7 +1265,7 @@ function dPause() {
   dSet('paused', 'Paused · Tap the screen to continue', null, '');
 }
 function dStart() {
-  unlockAudio();
+  unlockAudio(true);
   D.started = true;
   dRun();
 }
@@ -1272,7 +1276,7 @@ async function wakeLock(on) {
   } catch {}
 }
 function openDrive() {
-  unlockAudio();
+  unlockAudio(true);
   $('drive').hidden = false;
   document.querySelectorAll('#d-mode button').forEach(b => b.classList.toggle('on', b.dataset.m === D.mode));
   dSet('', 'Tap anywhere to start', modeTitle(), modeDesc());
@@ -1280,7 +1284,8 @@ function openDrive() {
 }
 const modeTitle = () => ({ talk: S.topic === 'dad' ? 'Parent role-play' : 'English talk', say: 'Parent phrases', sound: 'Pronunciation · ' + curSound().name, words: 'Words' })[D.mode];
 const modeDesc = () => ({ talk: "Hear a situation and say what you'd tell your child. Word order mistakes get fixed right away.", say: 'Repeat at first. Once you know a phrase, hear only the Korean and say it in English.', sound: 'Practice tricky sounds by comparing word pairs.', words: 'Hear the word, its meaning and an example, then say the example.' })[D.mode];
-function closeDrive() { dPause(); D.started = false; $('drive').hidden = true; wakeLock(false); renderHome(); }
+function closeDrive() {
+  try { actx && actx.close(); } catch {} actx = null; dPause(); D.started = false; $('drive').hidden = true; wakeLock(false); renderHome(); }
 $('open-drive').onclick = () => { openDrive(); };
 $('d-exit').onclick = closeDrive;
 $('d-stage').onclick = () => { if (D.active) dPause(); else dStart(); };
