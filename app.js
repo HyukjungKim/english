@@ -569,11 +569,11 @@ function showMicLog(btn, heard) {
   if (S.micDebug || heard === '') { const p = document.createElement('p'); p.textContent = micLog.join(' · '); el.appendChild(p); }
   el.hidden = !el.childNodes.length;
 }
-async function micListen(btn, onInterim) {
+async function micListen(btn, onInterim, { resume = false } = {}) {
   if (micOwner === btn && activeRec) { stopListen(false); return null; }
   setMic(btn);
   const label = btn.querySelector('span'); const orig = label.textContent; label.textContent = 'Starting mic…';
-  const t = await listen({ onInterim, waitMs: 10000, silenceMs: 2200, resume: false, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : label.textContent; } });
+  const t = await listen({ onInterim, waitMs: 10000, silenceMs: 2200, resume, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : label.textContent; } });
   label.textContent = orig; setMic(null);
   showMicLog(btn, t);
   return t;
@@ -658,7 +658,7 @@ $('talk-send').onclick = () => { unlockAudio(); lastListen = null; const t = inp
 $('talk-mic').onclick = async () => {
   if (busy) return;
   const live = $('talk-live');
-  const t = await micListen($('talk-mic'), s => { live.hidden = false; live.textContent = s; });
+  const t = await micListen($('talk-mic'), s => { live.hidden = false; live.textContent = s; }, { resume: true });
   live.hidden = true; live.textContent = '';
   if (t) sendTalk(t); else if (t === '') toast("I couldn't hear you. Tap and try again.");
 };
