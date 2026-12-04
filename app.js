@@ -95,6 +95,7 @@ function speechText(t, lang = 'en') {
     .replace(/\be\.g\./gi, 'for example').replace(/\betc\./gi, 'and so on')
     .replace(/\s+/g, ' ').trim();
 }
+let lastSpeakEnd = 0;
 function speak(text, { lang = 'en', rate } = {}) {
   text = speechText(text, lang);
   return new Promise(resolve => {
@@ -102,7 +103,7 @@ function speak(text, { lang = 'en', rate } = {}) {
     // Safari가 일시정지 상태로 멈춰 있으면 소리가 안 나요: 비우고 다시 깨워요
     try { if (synth.speaking || synth.pending) synth.cancel(); synth.resume(); } catch {}
     let done = false, guard = null, startT = null;
-    const fin = () => { if (!done) { done = true; clearTimeout(guard); clearTimeout(startT); resolve(); } };
+    const fin = () => { if (!done) { done = true; lastSpeakEnd = performance.now(); clearTimeout(guard); clearTimeout(startT); resolve(); } };
     const attempt = (voice, retry) => {
       const u = new SpeechSynthesisUtterance(text);
       if (voice) u.voice = voice;
@@ -128,16 +129,16 @@ function speak(text, { lang = 'en', rate } = {}) {
     attempt(pickVoice(lang), true);
   });
 }
-function stopSpeak() { try { synth?.cancel(); } catch {} }
+function stopSpeak() { try { if (synth && (synth.speaking || synth.pending)) { synth.cancel(); lastSpeakEnd = performance.now(); } } catch {} }
 
 /* ───────── 음성: 알림음 ───────── */
 let actx = null;
 // 웹 오디오(띵 소리)는 운전 모드에서만 써요. 아이폰은 마이크 직후 웹 오디오가 켜지면 오디오를 재생 전용으로 바꿔서,
 // 그 뒤로 마이크가 표시만 켜지고 소리를 못 받는 경우가 있어요.
-function unlockAudio(withBeep = false) {
-  try {
-    if (withBeep) { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); }
-  } catch {}
+function unlockAudio(forDrive = false) {
+  if (!forDrive) return; // 터치 화면에서는 버튼을 누르는 순간 바로 말하니 따로 깨울 필요가 없어요
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch {}
+  // 운전 모드: 나중에 손 안 대고 말할 수 있게, 누른 순간 음성 엔진을 한 번 깨워둬요
   try { if (synth) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); } } catch {}
 }
 // 마이크를 켜기 전에 소리 장치를 쉬게 해요 (아이폰은 재생과 녹음이 겹치면 마이크가 소리를 못 받을 수 있어요)
@@ -305,7 +306,10 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
     };
     let quickEnds = 0, noAudio = 0, stuck = 0;
     // 버튼을 누르자마자 켜요. 방금까지 소리를 내고 있었거나 마이크를 막 껐다면 아이폰이 바꿀 틈을 조금 줘요.
-    const gap = Math.max(wasPlaying ? 350 : 0, 300 - (performance.now() - lastRecEnd));
+    if (wasPlaying) lastSpeakEnd = performance.now();
+    const now0 = performance.now();
+    const gap = Math.max(800 - (now0 - lastSpeakEnd), 300 - (now0 - lastRecEnd), 0);
+    if (gap > 0) mlog('waiting ' + Math.round(gap) + 'ms for audio to switch');
     if (gap > 0) setTimeout(startRec, gap); else startRec();
   });
 }
@@ -550,7 +554,7 @@ function showMicLog(btn, heard) {
     const b = document.createElement('button'); b.className = 'reset-mic'; b.textContent = "Didn't hear you? Reset the mic";
     b.onclick = () => location.reload(); el.appendChild(b);
   }
-  if (S.micDebug) { const p = document.createElement('p'); p.textContent = micLog.join(' · '); el.appendChild(p); }
+  if (S.micDebug || heard === '') { const p = document.createElement('p'); p.textContent = micLog.join(' · '); el.appendChild(p); }
   el.hidden = !el.childNodes.length;
 }
 async function micListen(btn, onInterim) {
@@ -782,20 +786,7 @@ function checkSoundTouch(it, t) {
   logAttempt({ k: 'sound', x: S.soundId, tg: it.target, h: t, s: res.ok ? 100 : (res.score || 0), m: res.ok ? [] : [it.target] });
 }
 
-/* ───────── 키보드 받아쓰기: 앱 마이크가 안 될 때 ───────── */
-// 아이폰 키보드의 🎤(받아쓰기)는 앱 음성 인식과 다른 경로라 대부분 동작해요. 쓴 글자로 똑같이 채점해요.
-function addKeyboardDictation(micBtn, onText) {
-  const wrap = document.createElement('div'); wrap.className = 'kbd';
-  wrap.innerHTML = `<button type="button" class="kbd-open">Mic not working? Use the keyboard mic</button>
-    <form class="kbd-row" hidden><input type="text" autocomplete="off" autocorrect="off" autocapitalize="sentences" enterkeyhint="done" placeholder="Tap, then 🎤 on the keyboard"><button class="soft" type="submit">Check</button></form>`;
-  micBtn.after(wrap);
-  const form = wrap.querySelector('form'), inp = wrap.querySelector('input');
-  wrap.querySelector('.kbd-open').onclick = () => { form.hidden = !form.hidden; if (!form.hidden) { resetMic(); inp.focus(); } };
-  form.onsubmit = e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; inp.value = ''; inp.blur(); onText(t); };
-}
-addKeyboardDictation($('word-mic'), t => checkWord(t));
-addKeyboardDictation($('say-mic'), t => { const target = curSay(); if (target) checkSay(target, t); });
-addKeyboardDictation($('sound-mic'), t => checkSoundTouch(curSoundItem(), t));
+
 
 /* ───────── 육아 표현 간격 반복 ───────── */
 function phraseState(en) { return P.phrases[en] || { box: 0, due: 0 }; }
