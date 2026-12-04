@@ -194,8 +194,8 @@ function recognizer() {
   return SRI;
 }
 // 마이크 기록: 무엇이 언제 일어났는지 (문제 찾기용)
-let micLog = [], micT0 = 0;
-function mlog(ev) { micLog.push(`${((performance.now() - micT0) / 1000).toFixed(1)}s ${ev}`); if (micLog.length > 40) micLog.shift(); }
+let micLog = [], micT0 = 0, micN = 0;
+function mlog(ev) { micLog.push(`${((performance.now() - micT0) / 1000).toFixed(1)}s ${ev}`); if (micLog.length > 45) micLog.shift(); }
 function markIdle() { srBusy = false; lastRecEnd = performance.now(); const w = srIdleWaiters; srIdleWaiters = []; w.forEach(f => f()); }
 function whenIdle(maxWait = 1500) {
   if (!srBusy) return Promise.resolve();
@@ -206,10 +206,10 @@ function whenIdle(maxWait = 1500) {
 }
 let audioStartSeen = false; // 이 기기가 '마이크 켜짐' 신호를 주는지
 let micDiag = {};
-function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, expect = '', lang = 'en-US', resume = true } = {}) {
+function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, expect = '', lang = 'en-US', resume = true, recover = false } = {}) {
   lastSRError = null;
   micDiag = { started: 0, audio: false, sound: false, results: false };
-  micLog = []; micT0 = performance.now(); mlog('listen');
+  if (micLog.length) micLog.push('‖'); micT0 = performance.now(); micN = (micN || 0) + 1; mlog('listen #' + micN + (performance.now() - lastSpeakEnd < 3000 ? ' (after speech)' : ''));
   const wasPlaying = !!(synth && (synth.speaking || synth.pending)) || (actx && actx.state === 'running');
   quietAudio();
   const expectN = toks(expect).length;
@@ -230,7 +230,7 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
       mlog('done: ' + (full() ? 'heard' : 'nothing'));
       // 말하기 전 걸린 시간(삐 소리 뒤 첫 소리까지)과 말한 시간
       lastListen = tFirst ? { l: Math.round(tFirst - t0), d: tLast - tFirst > 250 ? Math.round(tLast - tFirst) : null } : null;
-      clearTimeout(silenceT); clearTimeout(waitT); clearTimeout(maxT);
+      clearTimeout(silenceT); clearTimeout(waitT); clearTimeout(maxT); clearTimeout(waitT2);
       sid++; // 이 세션의 남은 신호는 무시
       // 아이폰: 켜지는 도중에 끄면 음성 인식 서비스가 꼬여서 다음 마이크가 아무것도 못 들어요.
       // 다 켜진(마이크 켜짐 신호) 뒤에만 끄고, 켜지는 중이면 켜진 순간 꺼요.
@@ -267,8 +267,12 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
       const ready = () => { if (thisRec._ready) return; thisRec._ready = true; if (thisRec._stopWhenReady) { mlog('cancel (now ready)'); try { thisRec.abort(); } catch {} } };
       rec.onstart = () => { srBusy = true; mlog('on'); setTimeout(ready, 400); };
       rec.onaudioend = () => mlog('audio off');
+      rec.onnomatch = () => mlog('no match');
       rec.onspeechend = () => mlog('speech end');
-      rec.onaudiostart = () => { mlog('mic on'); ready(); if (!mine()) return; audioOn = true; audioStartSeen = true; micDiag.audio = true; onState?.('on'); };
+      rec.onaudiostart = () => {
+        mlog('mic on'); ready(); if (!mine()) return;
+        // 멈춤 감지: 마이크는 켜졌는데 5초 동안 글자가 하나도 안 나오면 아이폰 인식이 멈춘 거예요
+        if (recover) setTimeout(() => { if (mine() && !gotResult && !tFirst) unstick(thisRec); }, 5000); audioOn = true; audioStartSeen = true; micDiag.audio = true; onState?.('on'); };
       rec.onsoundstart = () => {
         if (!mine()) return; micDiag.sound = true;
         // 소리는 들어오는데 3.5초가 지나도 글자가 안 나오면 인식이 멈춘 거예요: 껐다가 다시 켜요
@@ -316,7 +320,25 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
       srBusy = true;
       try { rec.start(); } catch { srBusy = false; setTimeout(() => { if (!mine()) return; try { srBusy = true; rec.start(); } catch { srBusy = false; finish(); } }, 500); }
     };
-    let quickEnds = 0, noAudio = 0, stuck = 0;
+    let quickEnds = 0, noAudio = 0, stuck = 0, recovered = 0;
+    // 회복: 1번째는 소리를 한 번 내서 오디오를 전환한 뒤 새 마이크, 2번째는 포기하고 알려요(앱 다시 열기)
+    const unstick = async (r0) => {
+      recovered++;
+      mlog('stuck #' + recovered);
+      sid++; try { r0.abort(); } catch {}
+      if (recovered >= 2) { lastSRError = 'stuck'; return finish(); }
+      clearTimeout(waitT);
+      await whenIdle(1200);
+      if (ended) return;
+      onState?.('reset');
+      await speak('Say it again, please.');
+      await sleep(800);
+      if (ended) return;
+      mlog('restart after speech');
+      waitT2 = setTimeout(() => { if (!full()) finish(); }, 8000);
+      startRec();
+    };
+    let waitT2 = null;
     // 버튼을 누르자마자 켜요. 방금까지 소리를 내고 있었거나 마이크를 막 껐다면 아이폰이 바꿀 틈을 조금 줘요.
     if (wasPlaying) lastSpeakEnd = performance.now();
     const now0 = performance.now();
@@ -573,8 +595,15 @@ async function micListen(btn, onInterim, { resume = false } = {}) {
   if (micOwner === btn && activeRec) { stopListen(false); return null; }
   setMic(btn);
   const label = btn.querySelector('span'); const orig = label.textContent; label.textContent = 'Starting mic…';
-  const t = await listen({ onInterim, waitMs: 10000, silenceMs: 2200, resume, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : label.textContent; } });
+  const t = await listen({ onInterim, waitMs: 10000, silenceMs: 2200, resume, recover: true, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : st === 'reset' ? 'Resetting mic…' : label.textContent; } });
   label.textContent = orig; setMic(null);
+  if (lastSRError === 'stuck' && btn.id) {
+    // 앱을 새로 열면 첫 마이크는 항상 됐어요: 같은 화면으로 다시 열고 마이크를 자동으로 켜요
+    try { sessionStorage.setItem('eng.keep', JSON.stringify({ word: curWord && curWord[0], sayIdx, soundIdx })); sessionStorage.setItem('eng.autoMic', btn.id); sessionStorage.setItem('eng.micLog', JSON.stringify(micLog.slice(-30))); } catch {}
+    label.textContent = 'Resetting mic…';
+    setTimeout(() => location.reload(), 300);
+    return null;
+  }
   showMicLog(btn, t);
   return t;
 }
@@ -1617,8 +1646,21 @@ async function checkUpdate() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 checkUpdate();
+try {
+  const am = sessionStorage.getItem('eng.autoMic');
+  if (am) {
+    sessionStorage.removeItem('eng.autoMic');
+    const old = JSON.parse(sessionStorage.getItem('eng.micLog') || '[]'); sessionStorage.removeItem('eng.micLog');
+    micLog = old.concat(['‖ app reopened']);
+    setTimeout(() => { const b = $(am); if (b && b.offsetParent) { toast('Mic reset. Say it now.', 2500); b.click(); } }, 700);
+  }
+} catch {}
 
 /* ───────── 시작 ───────── */
+try {
+  const k = JSON.parse(sessionStorage.getItem('eng.keep') || 'null'); sessionStorage.removeItem('eng.keep');
+  if (k) { if (k.word) curWord = WORDS.find(w => w[0] === k.word) || null; if (k.sayIdx != null) sayIdx = k.sayIdx; if (k.soundIdx != null) soundIdx = k.soundIdx; }
+} catch {}
 const startDrive = location.hash === '#drive';
 go(startDrive ? 'home' : (location.hash.slice(1) || 'home'));
 if (startDrive) openDrive();
