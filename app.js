@@ -183,6 +183,21 @@ function logAttempt(e) {
 // 문장이 아직 이어질 것 같은 끝말 (이 단어로 끝나면 조금 더 기다려요)
 const CONT_WORDS = new Set('and but so or because if when then the a an to of with for in on at my your his her our their this that is are was were be i you we he she it they um uh like just very really not can could would should will'.split(' '));
 let lastRecEnd = 0;
+// 아이폰: 인식기를 매번 새로 만들고 강제 중단(abort)하면, 다음 마이크가 표시만 켜지고 소리를 못 받는 경우가 있어요.
+// 그래서 인식기 하나를 계속 쓰고, 끄면 '완전히 꺼졌다(onend)'는 신호를 받은 뒤에만 다시 켜요.
+let SRI = null, srBusy = false, srIdleWaiters = [];
+function recognizer() {
+  if (!SRI) SRI = new SR();
+  return SRI;
+}
+function markIdle() { srBusy = false; lastRecEnd = performance.now(); const w = srIdleWaiters; srIdleWaiters = []; w.forEach(f => f()); }
+function whenIdle(maxWait = 1500) {
+  if (!srBusy) return Promise.resolve();
+  return new Promise(res => {
+    const t = setTimeout(() => { try { SRI && SRI.abort(); } catch {} markIdle(); }, maxWait); // 신호가 안 오면 정리하고 진행
+    srIdleWaiters.push(() => { clearTimeout(t); res(); });
+  });
+}
 let audioStartSeen = false; // 이 기기가 '마이크 켜짐' 신호를 주는지
 let micDiag = {};
 function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, expect = '', lang = 'en-US' } = {}) {
@@ -208,8 +223,8 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
       // 말하기 전 걸린 시간(삐 소리 뒤 첫 소리까지)과 말한 시간
       lastListen = tFirst ? { l: Math.round(tFirst - t0), d: tLast - tFirst > 250 ? Math.round(tLast - tFirst) : null } : null;
       clearTimeout(silenceT); clearTimeout(waitT); clearTimeout(maxT);
-      try { rec && rec.abort(); } catch { try { rec && rec.stop(); } catch {} }
-      lastRecEnd = performance.now();
+      sid++; // 이 세션의 남은 신호는 무시
+      if (srBusy) { try { rec && rec.stop(); } catch { try { rec && rec.abort(); } catch {} } }
       if (activeRec === handle) activeRec = null;
       resolve(full());
     };
@@ -218,20 +233,32 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
     const waitT = setTimeout(() => { if (!full()) finish(); }, waitMs);
     const maxT = setTimeout(finish, maxMs);
     const armSilence = () => { clearTimeout(silenceT); silenceT = setTimeout(finish, quietNeeded()); };
-    const startRec = () => {
+    let sid = 0;
+    const startRec = async () => {
       if (ended) return;
-      rec = new SR();
+      await whenIdle();
+      if (ended) return;
+      rec = recognizer();
+      const mySid = ++sid;
+      const mine = () => mySid === sid && !ended;
       rec.lang = lang; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
       const startedAt = performance.now(); let audioOn = false;
       micDiag.started++;
-      rec.onaudiostart = () => { audioOn = true; audioStartSeen = true; micDiag.audio = true; onState?.('on'); };
-      rec.onsoundstart = () => { micDiag.sound = true; };
-      rec.onspeechstart = () => { onState?.('hearing'); };
+      let gotResult = false;
+      rec.onstart = () => { srBusy = true; };
+      rec.onaudiostart = () => { if (!mine()) return; audioOn = true; audioStartSeen = true; micDiag.audio = true; onState?.('on'); };
+      rec.onsoundstart = () => {
+        if (!mine()) return; micDiag.sound = true;
+        // 소리는 들어오는데 3.5초가 지나도 글자가 안 나오면 인식이 멈춘 거예요: 껐다가 다시 켜요
+        setTimeout(() => { if (mine() && !gotResult) { stuck++; try { rec.stop(); } catch {} } }, 3500);
+      };
+      rec.onspeechstart = () => { if (mine()) onState?.('hearing'); };
       // '마이크 켜짐' 신호를 주는 기기인데 2.5초가 지나도 안 오면, 마이크가 실제로 안 켜진 거예요: 다시 켜요
-      setTimeout(() => { if (!ended && audioStartSeen && !audioOn && !tFirst && rec && rec._id === myId) { noAudio++; try { rec.abort(); } catch {} } }, 2500);
-      const myId = rec._id = Math.random();
-      if (!audioStartSeen) setTimeout(() => { if (!ended) onState?.('on'); }, 700);
+      setTimeout(() => { if (mine() && audioStartSeen && !audioOn && !tFirst) { noAudio++; try { rec.stop(); } catch {} } }, 2500);
+      if (!audioStartSeen) setTimeout(() => { if (mine()) onState?.('on'); }, 700);
       rec.onresult = e => {
+        if (!mine()) return;
+        gotResult = true;
         micDiag.results = true;
         let txt = '';
         for (let i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript + (e.results[i].isFinal ? ' ' : '');
@@ -241,6 +268,7 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
         armSilence();
       };
       rec.onerror = e => {
+        if (!mine()) return;
         if (e.error === 'no-speech' || e.error === 'aborted') return; // 조용했을 뿐: onend에서 다시 들어요
         lastSRError = e.error;
         if (MIC_HELP[e.error]) toast(MIC_HELP[e.error], 6000);
@@ -248,19 +276,20 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
       };
       // 아이폰은 말이 잠깐 끊기면 인식을 스스로 끝내요. 아직 말하는 중이면 이어서 다시 들어요.
       rec.onend = () => {
-        lastRecEnd = performance.now();
-        if (ended) return;
+        markIdle();
+        if (!mine()) return;
         done = full(); cur = '';
         const now = performance.now();
         // 켜지자마자 꺼지면 마이크가 아직 준비가 안 된 거예요: 조금 더 쉬었다가 다시
         quickEnds = now - startedAt < 400 && !tFirst ? quickEnds + 1 : 0;
-        if (noAudio >= 3) { lastSRError = 'no-audio'; toast(MIC_HELP['no-audio'], 7000); return finish(); }
+        if (noAudio >= 3 || stuck >= 3) { lastSRError = 'no-audio'; toast(MIC_HELP['no-audio'], 7000); return finish(); }
         const keepGoing = now - t0 < maxMs && (tFirst ? now - tLast < quietNeeded() : now - t0 < waitMs + 2000);
         if (keepGoing) setTimeout(startRec, quickEnds ? Math.min(1200, 300 * quickEnds) : 250); else finish();
       };
-      try { rec.start(); } catch { setTimeout(() => { try { rec.start(); } catch { finish(); } }, 500); }
+      srBusy = true;
+      try { rec.start(); } catch { srBusy = false; setTimeout(() => { if (!mine()) return; try { srBusy = true; rec.start(); } catch { srBusy = false; finish(); } }, 500); }
     };
-    let quickEnds = 0, noAudio = 0;
+    let quickEnds = 0, noAudio = 0, stuck = 0;
     // 버튼을 누르자마자 켜요. 방금까지 소리를 내고 있었거나 마이크를 막 껐다면 아이폰이 바꿀 틈을 조금 줘요.
     const gap = Math.max(wasPlaying ? 350 : 0, 300 - (performance.now() - lastRecEnd));
     if (gap > 0) setTimeout(startRec, gap); else startRec();
@@ -492,12 +521,14 @@ function history_replace(v) { try { window.history.replaceState(null, '', v === 
 document.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
 
 let micOwner = null;
+// 카드를 넘기면 듣던 마이크를 끝내요 (안 그러면 다음 마이크 버튼이 '끄기'로 동작해요)
+function resetMic() { if (activeRec) stopListen(true); setMic(null); }
 function setMic(btn) {
   document.querySelectorAll('.mic-big').forEach(b => b.classList.remove('rec'));
   micOwner = btn; if (btn) btn.classList.add('rec');
 }
 async function micListen(btn, onInterim) {
-  if (micOwner === btn) { stopListen(false); return null; }
+  if (micOwner === btn && activeRec) { stopListen(false); return null; }
   setMic(btn);
   const label = btn.querySelector('span'); const orig = label.textContent; label.textContent = 'Starting mic…';
   const t = await listen({ onInterim, waitMs: 10000, silenceMs: 2200, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : label.textContent; } });
@@ -636,7 +667,7 @@ function renderSay() {
   $('say-en').textContent = en; $('say-ko').textContent = ko;
   $('say-count').textContent = `${sayIdx + 1} / ${list.length}`;
 }
-$('say-src').onclick = e => { const b = e.target.closest('[data-src]'); if (!b) return; S.saySrc = b.dataset.src; saveS(); sayIdx = sayIdxs[S.saySrc] || 0; renderSay(); };
+$('say-src').onclick = e => { resetMic(); const b = e.target.closest('[data-src]'); if (!b) return; S.saySrc = b.dataset.src; saveS(); sayIdx = sayIdxs[S.saySrc] || 0; renderSay(); };
 const curSay = () => sayList()[sayIdx]?.[0] || '';
 $('say-more').onclick = async () => {
   const b = $('say-more'); if (b.disabled) return;
@@ -647,7 +678,7 @@ $('say-more').onclick = async () => {
 };
 $('say-listen').onclick = () => { unlockAudio(); stopSpeak(); speak(curSay()); };
 $('say-slow').onclick = () => { unlockAudio(); stopSpeak(); speak(curSay(), { rate: Math.max(0.5, S.rate - 0.3) }); };
-$('say-next').onclick = () => { sayIdx++; sayIdxs[S.saySrc] = sayIdx; store.set('sayIdxs', sayIdxs); renderSay(); };
+$('say-next').onclick = () => { resetMic(); sayIdx++; sayIdxs[S.saySrc] = sayIdx; store.set('sayIdxs', sayIdxs); renderSay(); };
 $('say-mic').onclick = async () => {
   const target = curSay(); if (!target) return;
   const t = await micListen($('say-mic'), s => $('say-heard').textContent = s);
@@ -701,10 +732,10 @@ function renderSound() {
   $('sound-count').textContent = `${soundIdx + 1} / ${items.length}`;
 }
 const curSoundItem = () => soundItems(curSound())[soundIdx];
-$('sound-chips').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; S.soundId = b.dataset.s; saveS(); soundIdx = 0; renderSound(); };
+$('sound-chips').onclick = e => { resetMic(); const b = e.target.closest('[data-s]'); if (!b) return; S.soundId = b.dataset.s; saveS(); soundIdx = 0; renderSound(); };
 $('sound-listen').onclick = () => { unlockAudio(); stopSpeak(); speak(curSoundItem().target, { rate: Math.max(0.6, S.rate - 0.15) }); };
 $('sound-compare').onclick = async () => { const it = curSoundItem(); if (!it.other) return; unlockAudio(); stopSpeak(); for (const w of [it.target, it.other, it.target]) { await speak(w, { rate: 0.75 }); await sleep(250); } };
-$('sound-next').onclick = () => { soundIdx++; renderSound(); };
+$('sound-next').onclick = () => { resetMic(); soundIdx++; renderSound(); };
 $('sound-mic').onclick = async () => {
   const it = curSoundItem();
   const t = await micListen($('sound-mic'), s => $('sound-heard').textContent = s);
@@ -767,11 +798,11 @@ function renderWord(w) {
   const list = deckList(), learned = list.filter(x => wordState(x[0]).box >= 3).length;
   $('word-count').textContent = `${learned} / ${list.length}`;
 }
-$('word-deck').onclick = e => { const b = e.target.closest('[data-deck]'); if (!b) return; S.deck = b.dataset.deck; saveS(); curWord = null; renderWord(); };
+$('word-deck').onclick = e => { resetMic(); const b = e.target.closest('[data-deck]'); if (!b) return; S.deck = b.dataset.deck; saveS(); curWord = null; renderWord(); };
 async function playWord() { const [en, ko, ex] = curWord; stopSpeak(); await speak(en); await speak(ko, { lang: 'ko' }); await speak(ex); }
 $('word-listen').onclick = () => { unlockAudio(); playWord(); };
-$('word-yes').onclick = () => { rateWord(curWord[0], true); renderWord(nextWord(curWord[0])); };
-$('word-no').onclick = () => { rateWord(curWord[0], false); renderWord(nextWord(curWord[0])); };
+$('word-yes').onclick = () => { resetMic(); rateWord(curWord[0], true); renderWord(nextWord(curWord[0])); };
+$('word-no').onclick = () => { resetMic(); rateWord(curWord[0], false); renderWord(nextWord(curWord[0])); };
 $('word-mic').onclick = async () => {
   const t = await micListen($('word-mic'), s => $('word-heard').textContent = s);
   if (t == null) return;
