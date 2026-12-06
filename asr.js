@@ -1,0 +1,138 @@
+'use strict';
+// 음성 인식 엔진: 앱이 직접 녹음하고(getUserMedia), 아이폰 안에서 Whisper로 글자로 바꿔요.
+// Safari 기본 음성 인식(webkitSpeechRecognition)은 아이폰에서 한 번 쓰고 나면 마이크·스피커를 붙잡고 놓지 않는 문제가 있어서 쓰지 않아요.
+window.ASR = (() => {
+  const base = new URL('./', location.href).href;
+  let asrP = null, ready = false, lastPct = 0;
+  const listeners = new Set();
+  function onProgress(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+
+  // 모델 불러오기 (처음 한 번 약 60MB를 받고, 그 뒤로는 휴대폰에 저장된 걸 써요)
+  function load() {
+    if (asrP) return asrP;
+    asrP = (async () => {
+      const { pipeline, env } = await import(base + 'vendor/transformers.min.js');
+      env.allowRemoteModels = false;
+      env.allowLocalModels = true;
+      env.localModelPath = base + 'models/';
+      env.backends.onnx.wasm.wasmPaths = base + 'vendor/';
+      env.backends.onnx.wasm.numThreads = 1;
+      const files = {};
+      const asr = await pipeline('automatic-speech-recognition', 'whisper-tiny.en', {
+        dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' },
+        device: 'wasm',
+        progress_callback: p => {
+          if (p.status === 'progress' && p.file) {
+            files[p.file] = [p.loaded || 0, p.total || 0];
+            const v = Object.values(files), loaded = v.reduce((a, x) => a + x[0], 0), total = v.reduce((a, x) => a + x[1], 0);
+            const pct = total ? Math.round(loaded / total * 100) : 0;
+            if (pct !== lastPct) { lastPct = pct; listeners.forEach(f => f(pct)); }
+          }
+        }
+      });
+      // 첫 실행은 느려서, 조용한 소리로 한 번 미리 돌려둬요
+      try { await asr(new Float32Array(16000)); } catch {}
+      ready = true; listeners.forEach(f => f(100));
+      return asr;
+    })().catch(e => { asrP = null; throw e; });
+    return asrP;
+  }
+
+  async function transcribe(pcm16k) {
+    const asr = await load();
+    const r = await asr(pcm16k);
+    return String(r && r.text || '').replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  // 녹음: 목소리가 시작되면 모으고, 조용해지면 끝내요
+  // opts: { waitMs, maxMs, silenceMs, expectWords, onState, onLevel } → { pcm (16kHz Float32Array) | null, speechAt, speechMs }
+  function record(opts) {
+    const { waitMs = 9000, maxMs = 30000, silenceMs = 1600, expectWords = 0, onState, log = () => {} } = opts;
+    let stream = null, ctx = null, proc = null, src = null, sink = null, done = false, resolveFn;
+    const chunks = [];
+    let sr = 48000, floor = null, floorSamples = [], speechStartIdx = -1, lastVoiceAt = 0, speechAt = 0, voicedRun = 0;
+    const t0 = performance.now();
+    const p = new Promise(r => resolveFn = r);
+    let waitT = null, maxT = null;
+
+    const cleanup = () => {
+      clearTimeout(waitT); clearTimeout(maxT);
+      try { proc && (proc.onaudioprocess = null); proc && proc.disconnect(); src && src.disconnect(); sink && sink.disconnect(); } catch {}
+      try { stream && stream.getTracks().forEach(t => t.stop()); } catch {}  // 마이크를 확실히 놓아요
+      try { ctx && ctx.close(); } catch {}
+      log('mic off');
+    };
+    const finish = (keep = true) => {
+      if (done) return; done = true;
+      cleanup();
+      if (!keep || speechStartIdx < 0) return resolveFn({ pcm: null, speechAt: 0, speechMs: 0 });
+      // 말 시작 0.35초 전부터 끝까지
+      const pre = Math.max(0, speechStartIdx - Math.ceil(0.35 * sr / 4096));
+      const parts = chunks.slice(pre);
+      let n = 0; parts.forEach(c => n += c.length);
+      const all = new Float32Array(n); let o = 0; parts.forEach(c => { all.set(c, o); o += c.length; });
+      resolveFn({ pcm: resample(all, sr, 16000), speechAt: speechAt - t0, speechMs: lastVoiceAt - speechAt });
+    };
+
+    (async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      } catch (e) {
+        log('mic error ' + (e && e.name));
+        done = true;
+        return resolveFn({ error: e && e.name === 'NotAllowedError' ? 'not-allowed' : e && e.name === 'NotReadableError' ? 'audio-capture' : 'mic-failed', pcm: null });
+      }
+      if (done) { try { stream.getTracks().forEach(t => t.stop()); } catch {} return; }
+      log('mic on');
+      const AC = window.AudioContext || window.webkitAudioContext;
+      ctx = new AC();
+      try { await ctx.resume(); } catch {}
+      sr = ctx.sampleRate;
+      src = ctx.createMediaStreamSource(stream);
+      proc = ctx.createScriptProcessor(4096, 1, 1);
+      sink = ctx.createGain(); sink.gain.value = 0; // 소리는 내보내지 않아요
+      src.connect(proc); proc.connect(sink); sink.connect(ctx.destination);
+      onState && onState('on');
+      const chunkMs = 4096 / sr * 1000;
+      proc.onaudioprocess = e => {
+        if (done) return;
+        const d = new Float32Array(e.inputBuffer.getChannelData(0));
+        chunks.push(d);
+        let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * d[i];
+        const rms = Math.sqrt(s / (d.length / 4));
+        const now = performance.now();
+        // 처음 0.3초로 주변 소음 크기를 재요
+        if (floor === null) { floorSamples.push(rms); if (floorSamples.length >= 4) { floor = floorSamples.sort((a, b) => a - b)[1]; log('noise ' + floor.toFixed(4)); } return; }
+        const thresh = Math.max(0.012, floor * 3);
+        if (rms > thresh) {
+          voicedRun++;
+          if (speechStartIdx < 0 && voicedRun >= 2) { speechStartIdx = chunks.length - 2; speechAt = now - chunkMs * 2; log('voice'); onState && onState('hearing'); clearTimeout(waitT); }
+          if (speechStartIdx >= 0) lastVoiceAt = now;
+        } else voicedRun = 0;
+        if (speechStartIdx >= 0) {
+          // 아직 문장의 앞부분만 말했으면 더 기다려요 (따라 말하기)
+          const spoken = (lastVoiceAt - speechAt) / 1000, expected = expectWords * 0.32;
+          const need = expectWords && spoken < expected * 0.6 ? Math.max(silenceMs * 2, 2500) : silenceMs;
+          if (now - lastVoiceAt > need) { log('quiet'); finish(true); }
+        }
+      };
+      waitT = setTimeout(() => { if (speechStartIdx < 0) { log('no voice'); finish(false); } }, waitMs);
+      maxT = setTimeout(() => finish(true), maxMs);
+    })();
+
+    return { promise: p, stop: () => finish(true), cancel: () => finish(false) };
+  }
+
+  function resample(input, from, to) {
+    if (from === to) return input;
+    const ratio = from / to, n = Math.floor(input.length / ratio), out = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(i * ratio), b = Math.min(input.length, Math.floor((i + 1) * ratio));
+      let s = 0; for (let j = a; j < b; j++) s += input[j];
+      out[i] = s / Math.max(1, b - a);
+    }
+    return out;
+  }
+
+  return { load, transcribe, record, onProgress, isReady: () => ready, supported: () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext)) };
+})();

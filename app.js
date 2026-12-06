@@ -176,7 +176,8 @@ let lastSRError = null;
 // 아이폰 음성 인식 오류별 안내 (마이크 권한 말고도 받아쓰기·음성 인식 설정이 필요해요)
 const MIC_HELP = {
   'service-not-allowed': 'Speech recognition is turned off. Turn on Dictation: Settings > General > Keyboard > Enable Dictation. Also check Screen Time > Content & Privacy > Allowed Apps > Siri & Dictation. (service-not-allowed)',
-  'not-allowed': 'Speech recognition was blocked. Check Settings > Privacy & Security > Speech Recognition and Microphone, then fully close and reopen Speak. (not-allowed)',
+  'not-allowed': 'Microphone access is blocked. On the iPhone: Settings > Apps > Safari > Microphone > Ask or Allow, then fully close and reopen Speak. (not-allowed)',
+  'mic-failed': "Couldn't start the microphone. Fully close and reopen Speak. (mic-failed)",
   'audio-capture': "The phone is using the microphone for something else, like a call, FaceTime, or a Bluetooth car connection. Try again when it is free. (audio-capture)",
   'no-audio': "The microphone didn't turn on. If the phone is connected to the car or earphones by Bluetooth, the app may be using that mic: try again with Bluetooth off. Also close apps that use the mic (calls, voice memos, navigation voice). (no-audio)"
 };
@@ -204,6 +205,7 @@ function recognizer() {
 }
 // 마이크 기록: 무엇이 언제 일어났는지 (문제 찾기용)
 let micLog = [], micT0 = 0, micN = 0;
+let audioStartSeenInit = false;
 function mlog(ev) { micLog.push(`${((performance.now() - micT0) / 1000).toFixed(1)}s ${ev}`); if (micLog.length > 45) micLog.shift(); }
 function markIdle() { srBusy = false; lastRecEnd = performance.now(); const w = srIdleWaiters; srIdleWaiters = []; w.forEach(f => f()); }
 function whenIdle(maxWait = 1500) {
@@ -215,7 +217,57 @@ function whenIdle(maxWait = 1500) {
 }
 let audioStartSeen = false; // 이 기기가 '마이크 켜짐' 신호를 주는지
 let micDiag = {};
-function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, expect = '', lang = 'en-US', resume = true, recover = false } = {}) {
+// 듣기: 영어는 새 엔진(직접 녹음 + 휴대폰 안의 Whisper), 한국어 질문만 Safari 기본 인식
+function listen(opts = {}) {
+  if ((opts.lang && opts.lang !== 'en-US') || !window.ASR || !ASR.supported()) return listenSR(opts);
+  return listenWhisper(opts);
+}
+async function listenWhisper({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, expect = '' } = {}) {
+  lastSRError = null;
+  micDiag = { started: 0, audio: false, sound: false, results: false };
+  if (micLog.length) micLog.push('‖'); micT0 = performance.now(); micN++; mlog('listen #' + micN);
+  let rec = null, cancelled = false;
+  const handle = { stop: () => { if (rec) rec.stop(); else cancelled = true; }, cancel: () => { cancelled = true; if (rec) rec.cancel(); } };
+  activeRec = handle;
+  quietAudio();
+  // 앱이 방금 말했다면 소리가 다 끝날 틈을 조금 줘요 (내 목소리로 착각하지 않게)
+  const gap = 350 - (performance.now() - lastSpeakEnd);
+  if (gap > 0) await sleep(gap);
+  if (!ASR.isReady()) { onState?.('loading'); showAsrProgress(); }
+  ASR.load().catch(() => {});
+  if (cancelled) { if (activeRec === handle) activeRec = null; return ''; }
+  micDiag.started = 1;
+  rec = ASR.record({
+    waitMs, silenceMs, maxMs: maxMs || Math.max(30000, toks(expect).length * 1000 + 10000), expectWords: toks(expect).length, log: mlog,
+    onState: st => { if (st === 'on') { micDiag.audio = true; audioStartSeen = true; } if (st === 'hearing') micDiag.sound = true; onState?.(st); }
+  });
+  const r = await rec.promise;
+  if (activeRec === handle) activeRec = null;
+  if (r.error) { lastSRError = r.error; mlog('error ' + r.error); if (MIC_HELP[r.error]) toast(MIC_HELP[r.error], 6000); return ''; }
+  if (cancelled || !r.pcm) { mlog('done: nothing'); return ''; }
+  onState?.('thinking'); mlog('transcribing');
+  let text = '';
+  try { text = await ASR.transcribe(r.pcm); }
+  catch (e) { mlog('engine error'); lastSRError = 'engine'; toast("The speech engine couldn't load. Check your internet connection and try again.", 5000); return ''; }
+  // 소음을 말로 착각한 짧은 결과는 버려요
+  if (/^(you|thank you|thanks for watching)[.!]?$/i.test(text) && r.speechMs < 600) text = '';
+  mlog('done: ' + (text ? 'heard' : 'nothing'));
+  micDiag.results = !!text;
+  lastListen = { l: Math.round(r.speechAt), d: r.speechMs > 250 ? Math.round(r.speechMs) : null };
+  if (text) onInterim?.(text);
+  return text;
+}
+// 처음 한 번 엔진 받는 중일 때 진행률 보여주기
+let asrToastOff = null;
+function showAsrProgress() {
+  if (asrToastOff || ASR.isReady()) return;
+  toast('Downloading the speech engine (first time only, about 60MB)…', 60000);
+  asrToastOff = ASR.onProgress(pct => {
+    if (pct >= 100) { toast('Speech engine ready.', 2000); asrToastOff && asrToastOff(); asrToastOff = null; }
+    else $('toast').textContent = `Downloading the speech engine… ${pct}% (first time only)`;
+  });
+}
+function listenSR({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, expect = '', lang = 'en-US', resume = true, recover = false } = {}) {
   lastSRError = null;
   micDiag = { started: 0, audio: false, sound: false, results: false };
   if (micLog.length) micLog.push('‖'); micT0 = performance.now(); micN = (micN || 0) + 1; mlog('listen #' + micN + (performance.now() - lastSpeakEnd < 3000 ? ' (after speech)' : ''));
@@ -571,6 +623,7 @@ function go(v) {
   views.forEach(x => $('v-' + x).hidden = x !== v);
   if (v === 'home') renderHome();
   if (v === 'talk') renderTalk();
+  if (['talk', 'say', 'sound', 'words'].includes(v) && window.ASR) { ASR.load().catch(() => {}); if (!ASR.isReady()) showAsrProgress(); }
   if (v === 'say') renderSay();
   if (v === 'sound') renderSound();
   if (v === 'words') renderWord();
@@ -612,7 +665,7 @@ async function micListen(btn, onInterim, { resume = false, prompt = '' } = {}) {
     if (micOwner !== btn) { label.textContent = orig; return null; } // 읽는 중에 다시 눌러 취소
   }
   label.textContent = 'Starting mic…';
-  const t = await listen({ onInterim, waitMs: 10000, silenceMs: 2200, resume, recover: true, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : st === 'reset' ? 'Resetting mic…' : label.textContent; } });
+  const t = await listen({ onInterim, waitMs: 10000, silenceMs: 2200, resume, recover: true, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : st === 'reset' ? 'Resetting mic…' : st === 'loading' ? 'Loading speech engine…' : st === 'thinking' ? 'Checking…' : label.textContent; } });
   label.textContent = orig; setMic(null);
   // 앱을 다시 여는 건 1분에 한 번만 (계속 반복되지 않게)
   let lastReopen = 0; try { lastReopen = +sessionStorage.getItem('eng.reopenAt') || 0; } catch {}
@@ -1360,6 +1413,7 @@ async function wakeLock(on) {
 }
 function openDrive() {
   unlockAudio(true);
+  if (window.ASR) { ASR.load().catch(() => {}); if (!ASR.isReady()) showAsrProgress(); }
   $('drive').hidden = false;
   document.querySelectorAll('#d-mode button').forEach(b => b.classList.toggle('on', b.dataset.m === D.mode));
   dSet('', 'Tap anywhere to start', modeTitle(), modeDesc());
