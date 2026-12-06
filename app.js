@@ -256,7 +256,7 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
     activeRec = handle;
     const waitT = setTimeout(() => { if (!full()) finish(); }, waitMs);
     const maxT = setTimeout(finish, maxMs);
-    const armSilence = () => { clearTimeout(silenceT); silenceT = setTimeout(finish, (IS_IOS && !resume) ? Math.max(quietNeeded(), 4000) : quietNeeded()); };
+    const armSilence = () => { clearTimeout(silenceT); silenceT = setTimeout(finish, quietNeeded()); };
     let sid = 0;
     const startRec = async () => {
       if (ended) return;
@@ -267,7 +267,7 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
       const mine = () => mySid === sid && !ended;
       // 아이폰 Safari는 연속 듣기(continuous)를 여러 번 켜고 끄면 몇 번 뒤부터 글자가 안 나와요: 한 문장 모드로 듣고 앱이 이어 붙여요
       // 아이폰은 한 문장 모드: 말이 끝나면 아이폰이 스스로 인식을 마쳐요. 앱이 억지로 끄는 일을 줄여요.
-      rec.lang = lang; rec.interimResults = true; rec.continuous = !IS_IOS; rec.maxAlternatives = 1;
+      rec.lang = lang; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
       mlog('start #' + (micDiag.started + 1));
       const startedAt = performance.now(); let audioOn = false;
       micDiag.started++;
@@ -601,10 +601,17 @@ function showMicLog(btn, heard) {
   if (S.micDebug || heard === '') { const p = document.createElement('p'); p.textContent = micLog.join(' · '); el.appendChild(p); }
   el.hidden = !el.childNodes.length;
 }
-async function micListen(btn, onInterim, { resume = false } = {}) {
-  if (micOwner === btn && activeRec) { stopListen(false); return null; }
+async function micListen(btn, onInterim, { resume = false, prompt = '' } = {}) {
+  if (micOwner === btn) { if (activeRec) stopListen(false); else { stopSpeak(); setMic(null); } return null; }
   setMic(btn);
-  const label = btn.querySelector('span'); const orig = label.textContent; label.textContent = 'Starting mic…';
+  const label = btn.querySelector('span'); const orig = label.textContent;
+  // 운전 모드처럼: 앱이 먼저 읽어주고 나서 들어요 (아이폰이 재생 → 녹음으로 매번 깨끗하게 넘어가요)
+  if (prompt) {
+    label.textContent = 'Listen first…';
+    await speak(prompt);
+    if (micOwner !== btn) { label.textContent = orig; return null; } // 읽는 중에 다시 눌러 취소
+  }
+  label.textContent = 'Starting mic…';
   const t = await listen({ onInterim, waitMs: 10000, silenceMs: 2200, resume, recover: true, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : st === 'reset' ? 'Resetting mic…' : label.textContent; } });
   label.textContent = orig; setMic(null);
   // 앱을 다시 여는 건 1분에 한 번만 (계속 반복되지 않게)
@@ -766,7 +773,7 @@ $('say-slow').onclick = () => { unlockAudio(); stopSpeak(); speak(curSay(), { ra
 $('say-next').onclick = () => { resetMic(); sayIdx++; sayIdxs[S.saySrc] = sayIdx; store.set('sayIdxs', sayIdxs); renderSay(); };
 $('say-mic').onclick = async () => {
   const target = curSay(); if (!target) return;
-  const t = await micListen($('say-mic'), s => $('say-heard').textContent = s);
+  const t = await micListen($('say-mic'), s => $('say-heard').textContent = s, { prompt: target });
   if (t == null) return;
   if (!t) { $('say-heard').textContent = "Didn't catch that"; return; }
   checkSay(target, t);
@@ -825,7 +832,7 @@ $('sound-compare').onclick = async () => { const it = curSoundItem(); if (!it.ot
 $('sound-next').onclick = () => { resetMic(); soundIdx++; renderSound(); };
 $('sound-mic').onclick = async () => {
   const it = curSoundItem();
-  const t = await micListen($('sound-mic'), s => $('sound-heard').textContent = s);
+  const t = await micListen($('sound-mic'), s => $('sound-heard').textContent = s, { prompt: it.target });
   if (t == null) return;
   if (!t) { $('sound-heard').textContent = "Didn't catch that"; return; }
   checkSoundTouch(it, t);
@@ -895,7 +902,7 @@ $('word-listen').onclick = () => { unlockAudio(); playWord(); };
 $('word-yes').onclick = () => { resetMic(); rateWord(curWord[0], true); renderWord(nextWord(curWord[0])); };
 $('word-no').onclick = () => { resetMic(); rateWord(curWord[0], false); renderWord(nextWord(curWord[0])); };
 $('word-mic').onclick = async () => {
-  const t = await micListen($('word-mic'), s => $('word-heard').textContent = s);
+  const t = await micListen($('word-mic'), s => $('word-heard').textContent = s, { prompt: curWord[2] });
   if (t == null) return;
   if (!t) { $('word-heard').textContent = "Didn't catch that"; return; }
   checkWord(t);
