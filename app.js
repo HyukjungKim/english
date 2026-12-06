@@ -62,7 +62,7 @@ function loadVoices() {
   if (!synth) return;
   voices = synth.getVoices();
   const sel = $('set-voice');
-  const en = voices.filter(v => /^en[-_]/i.test(v.lang)).sort((a, b) => rank(a) - rank(b));
+  const en = voices.filter(v => /^en[-_]/i.test(v.lang) && !NOVELTY.test(v.name)).sort((a, b) => rank(a) - rank(b));
   const label = v => ({ 0: ' · Premium', 1: ' · Enhanced' })[tier(v)] || '';
   sel.innerHTML = '<option value="">Auto (best voice)</option>' + en.map(v => `<option value="${esc(v.name)}">${esc(v.name)}${label(v)} (${esc(v.lang)})</option>`).join('');
   sel.value = en.some(v => v.name === S.voice) ? S.voice : '';
@@ -72,8 +72,10 @@ function loadVoices() {
 // 아이폰 음성 품질: 프리미엄(0) > 고음질(1) > 기본(2). 이름이나 voiceURI에 표시돼요.
 const tier = v => { const s = (v.name || '') + ' ' + (v.voiceURI || ''); return /premium|프리미엄/i.test(s) ? 0 : /enhanced|고음질|neural|natural/i.test(s) ? 1 : 2; };
 const rank = v => tier(v) * 10 + (/en[-_]US/i.test(v.lang) ? 0 : 1) + (/Ava|Zoe|Evan|Samantha|Nathan|Allison/i.test(v.name) ? 0 : 0.5);
+// 아이폰의 장난감 효과음 목소리는 절대 쓰지 않아요
+const NOVELTY = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Deranged|Good News|Hysterical|Jester|Junior|Kathy|Organ|Pipe Organ|Princess|Ralph|Superstar|Trinoids|Whisper|Wobble|Zarvox|Fred|Grandma|Grandpa|Rocko|Shelley|Flo|Eddy|Reed|Sandy)\b/i;
 function pickVoice(lang) {
-  const ok = v => !(S.badVoices || []).includes(v.name);
+  const ok = v => !(S.badVoices || []).includes(v.name) && !NOVELTY.test(v.name);
   if (lang === 'ko') return voices.filter(v => /^ko/i.test(v.lang) && ok(v)).sort((a, b) => tier(a) - tier(b))[0] || null;
   if (S.voice) { const v = voices.find(v => v.name === S.voice && ok(v)); if (v) return v; }
   return voices.filter(v => /^en[-_]/i.test(v.lang) && ok(v)).sort((a, b) => rank(a) - rank(b))[0] || null;
@@ -95,7 +97,9 @@ function speechText(t, lang = 'en') {
     .replace(/\be\.g\./gi, 'for example').replace(/\betc\./gi, 'and so on')
     .replace(/\s+/g, ' ').trim();
 }
-let lastSpeakEnd = 0;
+let lastSpeakEnd = 0, audioBusy = false;
+// 예전 버전이 잘못 '안 되는 목소리'로 기억한 것들을 한 번 비워요
+if (!S.voicesReset2) { S.badVoices = []; S.voicesReset2 = true; saveS(); }
 function speak(text, { lang = 'en', rate } = {}) {
   text = speechText(text, lang);
   return new Promise(resolve => {
@@ -104,22 +108,27 @@ function speak(text, { lang = 'en', rate } = {}) {
     try { if (synth.speaking || synth.pending) synth.cancel(); synth.resume(); } catch {}
     let done = false, guard = null, startT = null;
     const fin = () => { if (!done) { done = true; lastSpeakEnd = performance.now(); clearTimeout(guard); clearTimeout(startT); resolve(); } };
-    const attempt = (voice, retry) => {
+    const attempt = (voice, retry, failedVoice) => {
       const u = new SpeechSynthesisUtterance(text);
       if (voice) u.voice = voice;
       u.lang = lang === 'ko' ? 'ko-KR' : (voice?.lang || 'en-US');
       u.rate = rate ?? (lang === 'ko' ? 1.05 : S.rate);
       let started = false;
-      u.onstart = () => { started = true; clearTimeout(startT); };
+      u.onstart = () => { started = true; clearTimeout(startT); audioBusy = false; if (failedVoice) { S.badVoices = [...new Set([...(S.badVoices || []), failedVoice.name])]; saveS(); } };
       u.onend = fin; u.onerror = () => { if (!started && retry) return; fin(); };
       // 1.8초 안에 소리가 시작되지 않으면: 그 목소리를 빼고 기본 목소리로 한 번 더
       startT = setTimeout(() => {
         if (started || done) return;
         try { synth.cancel(); } catch {}
         if (retry) {
-          if (voice) { S.badVoices = [...new Set([...(S.badVoices || []), voice.name])]; saveS(); toast(`"${voice.name}" didn't play, so I switched to another voice.`, 3500); }
-          attempt(pickVoice(lang), false);
-        } else { toast('No sound. Check the volume and that the phone is not on silent.', 4000); fin(); }
+          // 다른 기본 목소리로 한 번 더. 그 목소리로는 소리가 나면 그때만 처음 목소리를 '안 되는 목소리'로 기억해요
+          const fb = voices.find(v => (lang === 'ko' ? /^ko/i : /^en[-_]US/i).test(v.lang) && v !== voice && !NOVELTY.test(v.name) && tier(v) === 2) || null;
+          attempt(fb, false, voice);
+        } else {
+          audioBusy = true;
+          toast('No sound: the phone audio seems busy (a call, FaceTime, or a Bluetooth device). Try again when it is free.', 5000);
+          fin();
+        }
       }, 1800);
       clearTimeout(guard);
       // iOS에서 onend가 가끔 안 오는 문제 대비
@@ -168,7 +177,7 @@ let lastSRError = null;
 const MIC_HELP = {
   'service-not-allowed': 'Speech recognition is turned off. Turn on Dictation: Settings > General > Keyboard > Enable Dictation. Also check Screen Time > Content & Privacy > Allowed Apps > Siri & Dictation. (service-not-allowed)',
   'not-allowed': 'Speech recognition was blocked. Check Settings > Privacy & Security > Speech Recognition and Microphone, then fully close and reopen Speak. (not-allowed)',
-  'audio-capture': "Couldn't use the microphone. Another app (a call or a music app) may be using it. (audio-capture)",
+  'audio-capture': "The phone is using the microphone for something else, like a call, FaceTime, or a Bluetooth car connection. Try again when it is free. (audio-capture)",
   'no-audio': "The microphone didn't turn on. If the phone is connected to the car or earphones by Bluetooth, the app may be using that mic: try again with Bluetooth off. Also close apps that use the mic (calls, voice memos, navigation voice). (no-audio)"
 };
 const takeListen = () => { const x = lastListen; lastListen = null; return x || {}; };
@@ -332,6 +341,7 @@ function listen({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim, onState, ex
       if (ended) return;
       onState?.('reset');
       await speak('Say it again, please.');
+      if (audioBusy) { lastSRError = 'audio-capture'; toast(MIC_HELP['audio-capture'], 6000); return finish(); }
       await sleep(800);
       if (ended) return;
       mlog('restart after speech');
@@ -597,7 +607,10 @@ async function micListen(btn, onInterim, { resume = false } = {}) {
   const label = btn.querySelector('span'); const orig = label.textContent; label.textContent = 'Starting mic…';
   const t = await listen({ onInterim, waitMs: 10000, silenceMs: 2200, resume, recover: true, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : st === 'reset' ? 'Resetting mic…' : label.textContent; } });
   label.textContent = orig; setMic(null);
-  if (lastSRError === 'stuck' && btn.id) {
+  // 앱을 다시 여는 건 1분에 한 번만 (계속 반복되지 않게)
+  let lastReopen = 0; try { lastReopen = +sessionStorage.getItem('eng.reopenAt') || 0; } catch {}
+  if (lastSRError === 'stuck' && btn.id && !audioBusy && Date.now() - lastReopen > 60000) {
+    try { sessionStorage.setItem('eng.reopenAt', String(Date.now())); } catch {}
     // 앱을 새로 열면 첫 마이크는 항상 됐어요: 같은 화면으로 다시 열고 마이크를 자동으로 켜요
     try { sessionStorage.setItem('eng.keep', JSON.stringify({ word: curWord && curWord[0], sayIdx, soundIdx })); sessionStorage.setItem('eng.autoMic', btn.id); sessionStorage.setItem('eng.micLog', JSON.stringify(micLog.slice(-30))); } catch {}
     label.textContent = 'Resetting mic…';
