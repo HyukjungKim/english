@@ -50,7 +50,7 @@ window.ASR = (() => {
     const { waitMs = 9000, maxMs = 30000, silenceMs = 1600, expectWords = 0, onState, log = () => {} } = opts;
     let stream = null, ctx = null, proc = null, src = null, sink = null, done = false, resolveFn;
     const chunks = [];
-    let sr = 48000, floor = null, floorSamples = [], speechStartIdx = -1, lastVoiceAt = 0, speechAt = 0, voicedRun = 0;
+    let sr = 48000, floor = null, speechStartIdx = -1, lastVoiceAt = 0, speechAt = 0;
     const t0 = performance.now();
     const p = new Promise(r => resolveFn = r);
     let waitT = null, maxT = null;
@@ -94,6 +94,9 @@ window.ASR = (() => {
       src.connect(proc); proc.connect(sink); sink.connect(ctx.destination);
       onState && onState('on');
       const chunkMs = 4096 / sr * 1000;
+      const rmsArr = [], times = [];
+      let started = false;
+      // 마이크가 켜지면 바로 말해도 돼요: 소음 크기는 녹음하면서 같이 재요 (지금까지 가장 조용했던 순간 = 주변 소음)
       proc.onaudioprocess = e => {
         if (done) return;
         const d = new Float32Array(e.inputBuffer.getChannelData(0));
@@ -101,20 +104,19 @@ window.ASR = (() => {
         let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * d[i];
         const rms = Math.sqrt(s / (d.length / 4));
         const now = performance.now();
-        // 처음 0.3초로 주변 소음 크기를 재요
-        if (floor === null) { floorSamples.push(rms); if (floorSamples.length >= 4) { floor = floorSamples.sort((a, b) => a - b)[1]; log('noise ' + floor.toFixed(4)); } return; }
-        const thresh = Math.max(0.012, floor * 3);
-        if (rms > thresh) {
-          voicedRun++;
-          if (speechStartIdx < 0 && voicedRun >= 2) { speechStartIdx = chunks.length - 2; speechAt = now - chunkMs * 2; log('voice'); onState && onState('hearing'); clearTimeout(waitT); }
-          if (speechStartIdx >= 0) lastVoiceAt = now;
-        } else voicedRun = 0;
-        if (speechStartIdx >= 0) {
-          // 아직 문장의 앞부분만 말했으면 더 기다려요 (따라 말하기)
-          const spoken = (lastVoiceAt - speechAt) / 1000, expected = expectWords * 0.32;
-          const need = expectWords && spoken < expected * 0.6 ? Math.max(silenceMs * 2, 2500) : silenceMs;
-          if (now - lastVoiceAt > need) { log('quiet'); finish(true); }
-        }
+        rmsArr.push(rms); times.push(now);
+        floor = Math.min(floor === null ? rms : floor, rms);
+        const thresh = Math.max(0.012, Math.min(Math.max(floor, 0.0015), 0.03) * 3);
+        // 목소리 구간: 연속 두 조각 이상 기준보다 큰 곳 (앞에서부터 다시 계산해서, 바로 말해도 놓치지 않아요)
+        let first = -1, last = -1;
+        for (let i = 1; i < rmsArr.length; i++) if (rmsArr[i] > thresh && rmsArr[i - 1] > thresh) { if (first < 0) first = i - 1; last = i; }
+        if (first < 0) return;
+        if (!started) { started = true; log('voice'); onState && onState('hearing'); clearTimeout(waitT); }
+        speechStartIdx = first; speechAt = times[first] - chunkMs; lastVoiceAt = times[last];
+        // 아직 문장의 앞부분만 말했으면 더 기다려요 (따라 말하기)
+        const spoken = (lastVoiceAt - speechAt) / 1000, expected = expectWords * 0.32;
+        const need = expectWords && spoken < expected * 0.6 ? Math.max(silenceMs * 2, 2500) : silenceMs;
+        if (now - lastVoiceAt > need) { log('quiet'); finish(true); }
       };
       waitT = setTimeout(() => { if (speechStartIdx < 0) { log('no voice'); finish(false); } }, waitMs);
       maxT = setTimeout(() => finish(true), maxMs);

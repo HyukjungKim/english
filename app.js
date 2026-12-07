@@ -231,7 +231,7 @@ async function listenWhisper({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim
   activeRec = handle;
   quietAudio();
   // 앱이 방금 말했다면 소리가 다 끝날 틈을 조금 줘요 (내 목소리로 착각하지 않게)
-  const gap = 350 - (performance.now() - lastSpeakEnd);
+  const gap = 250 - (performance.now() - lastSpeakEnd);
   if (gap > 0) await sleep(gap);
   if (!ASR.isReady()) { onState?.('loading'); showAsrProgress(); }
   ASR.load().catch(() => {});
@@ -654,7 +654,7 @@ function showMicLog(btn, heard) {
   if (S.micDebug || heard === '') { const p = document.createElement('p'); p.textContent = micLog.join(' · '); el.appendChild(p); }
   el.hidden = !el.childNodes.length;
 }
-async function micListen(btn, onInterim, { resume = false, prompt = '' } = {}) {
+async function micListen(btn, onInterim, { resume = false, prompt = '', expect = '' } = {}) {
   if (micOwner === btn) { if (activeRec) stopListen(false); else { stopSpeak(); setMic(null); } return null; }
   setMic(btn);
   const label = btn.querySelector('span'); const orig = label.textContent;
@@ -665,7 +665,7 @@ async function micListen(btn, onInterim, { resume = false, prompt = '' } = {}) {
     if (micOwner !== btn) { label.textContent = orig; return null; } // 읽는 중에 다시 눌러 취소
   }
   label.textContent = 'Starting mic…';
-  const t = await listen({ onInterim, waitMs: 10000, silenceMs: 2200, resume, recover: true, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : st === 'reset' ? 'Resetting mic…' : st === 'loading' ? 'Loading speech engine…' : st === 'thinking' ? 'Checking…' : label.textContent; } });
+  const t = await listen({ onInterim, waitMs: 10000, silenceMs: expect ? 1200 : 2000, expect, resume, recover: true, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : st === 'reset' ? 'Resetting mic…' : st === 'loading' ? 'Loading speech engine…' : st === 'thinking' ? 'Checking…' : label.textContent; } });
   label.textContent = orig; setMic(null);
   // 앱을 다시 여는 건 1분에 한 번만 (계속 반복되지 않게)
   let lastReopen = 0; try { lastReopen = +sessionStorage.getItem('eng.reopenAt') || 0; } catch {}
@@ -826,7 +826,7 @@ $('say-slow').onclick = () => { unlockAudio(); stopSpeak(); speak(curSay(), { ra
 $('say-next').onclick = () => { resetMic(); sayIdx++; sayIdxs[S.saySrc] = sayIdx; store.set('sayIdxs', sayIdxs); renderSay(); };
 $('say-mic').onclick = async () => {
   const target = curSay(); if (!target) return;
-  const t = await micListen($('say-mic'), s => $('say-heard').textContent = s, { prompt: target });
+  const t = await micListen($('say-mic'), s => $('say-heard').textContent = s, { expect: target });
   if (t == null) return;
   if (!t) { $('say-heard').textContent = "Didn't catch that"; return; }
   checkSay(target, t);
@@ -885,7 +885,7 @@ $('sound-compare').onclick = async () => { const it = curSoundItem(); if (!it.ot
 $('sound-next').onclick = () => { resetMic(); soundIdx++; renderSound(); };
 $('sound-mic').onclick = async () => {
   const it = curSoundItem();
-  const t = await micListen($('sound-mic'), s => $('sound-heard').textContent = s, { prompt: it.target });
+  const t = await micListen($('sound-mic'), s => $('sound-heard').textContent = s, { expect: it.target });
   if (t == null) return;
   if (!t) { $('sound-heard').textContent = "Didn't catch that"; return; }
   checkSoundTouch(it, t);
@@ -955,7 +955,7 @@ $('word-listen').onclick = () => { unlockAudio(); playWord(); };
 $('word-yes').onclick = () => { resetMic(); rateWord(curWord[0], true); renderWord(nextWord(curWord[0])); };
 $('word-no').onclick = () => { resetMic(); rateWord(curWord[0], false); renderWord(nextWord(curWord[0])); };
 $('word-mic').onclick = async () => {
-  const t = await micListen($('word-mic'), s => $('word-heard').textContent = s, { prompt: curWord[2] });
+  const t = await micListen($('word-mic'), s => $('word-heard').textContent = s, { expect: curWord[2] });
   if (t == null) return;
   if (!t) { $('word-heard').textContent = "Didn't catch that"; return; }
   checkWord(t);
