@@ -145,20 +145,21 @@ let actx = null;
 // 웹 오디오(띵 소리)는 운전 모드에서만 써요. 아이폰은 마이크 직후 웹 오디오가 켜지면 오디오를 재생 전용으로 바꿔서,
 // 그 뒤로 마이크가 표시만 켜지고 소리를 못 받는 경우가 있어요.
 function unlockAudio(forDrive = false) {
+  if (window.ASR) ASR.prime();
   if (!forDrive) return; // 터치 화면에서는 버튼을 누르는 순간 바로 말하니 따로 깨울 필요가 없어요
-  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch {}
+  try { actx = (window.ASR && ASR.context()) || actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch {}
   // 운전 모드: 나중에 손 안 대고 말할 수 있게, 누른 순간 음성 엔진을 한 번 깨워둬요
   try { if (synth) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); } } catch {}
 }
 // 마이크를 켜기 전에 소리 장치를 쉬게 해요 (아이폰은 재생과 녹음이 겹치면 마이크가 소리를 못 받을 수 있어요)
 function quietAudio() {
   try { if (synth && (synth.speaking || synth.pending)) synth.cancel(); } catch {}
-  try { if (actx && actx.state === 'running') actx.suspend(); } catch {}
+  try { if (actx && actx.state === 'running' && !(window.ASR && actx === ASR.context())) actx.suspend(); } catch {}
 }
 let beepOff = null;
 function beep(freq = 880, dur = 0.12, vol = 0.18) {
   if (!actx) return;
-  try { if (actx.state === 'suspended') actx.resume(); clearTimeout(beepOff); beepOff = setTimeout(() => { try { actx.suspend(); } catch {} }, (dur + 0.25) * 1000); } catch {}
+  try { if (actx.state === 'suspended') actx.resume(); } catch {}
   try {
     const o = actx.createOscillator(), g = actx.createGain();
     o.type = 'sine'; o.frequency.value = freq;
@@ -655,6 +656,7 @@ function showMicLog(btn, heard) {
   el.hidden = !el.childNodes.length;
 }
 async function micListen(btn, onInterim, { resume = false, prompt = '', expect = '' } = {}) {
+  if (window.ASR) ASR.prime(); // 누른 순간에 깨워야 아이폰이 막지 않아요
   if (micOwner === btn) { if (activeRec) stopListen(false); else { stopSpeak(); setMic(null); } return null; }
   setMic(btn);
   const label = btn.querySelector('span'); const orig = label.textContent;
@@ -1422,7 +1424,8 @@ function openDrive() {
 const modeTitle = () => ({ talk: S.topic === 'dad' ? 'Parent role-play' : 'English talk', say: 'Parent phrases', sound: 'Pronunciation · ' + curSound().name, words: 'Words' })[D.mode];
 const modeDesc = () => ({ talk: "Hear a situation and say what you'd tell your child. Word order mistakes get fixed right away.", say: 'Repeat at first. Once you know a phrase, hear only the Korean and say it in English.', sound: 'Practice tricky sounds by comparing word pairs.', words: 'Hear the word, its meaning and an example, then say the example.' })[D.mode];
 function closeDrive() {
-  try { actx && actx.close(); } catch {} actx = null; dPause(); D.started = false; $('drive').hidden = true; wakeLock(false); renderHome(); }
+  actx = null; // 녹음용 처리기는 닫지 않고 계속 써요
+  dPause(); D.started = false; $('drive').hidden = true; wakeLock(false); renderHome(); }
 $('open-drive').onclick = () => { openDrive(); };
 $('d-exit').onclick = closeDrive;
 $('d-stage').onclick = () => { if (D.active) dPause(); else dStart(); };

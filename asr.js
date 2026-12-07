@@ -4,6 +4,17 @@
 window.ASR = (() => {
   const base = new URL('./', location.href).href;
   let asrP = null, ready = false, lastPct = 0;
+  // 녹음용 오디오 처리기는 하나만 만들어서 계속 써요.
+  // 아이폰은 화면을 누르지 않은 상태(운전 모드의 두 번째 질문부터)에서 새로 만든 처리기를 '일시정지'로 둬서 소리가 안 들어와요.
+  let shared = null;
+  function prime() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!shared || shared.state === 'closed') shared = new AC();
+      if (shared.state !== 'running') shared.resume();
+    } catch {}
+    return shared;
+  }
   const listeners = new Set();
   function onProgress(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
@@ -41,7 +52,9 @@ window.ASR = (() => {
   async function transcribe(pcm16k) {
     const asr = await load();
     const r = await asr(pcm16k);
-    return String(r && r.text || '').replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+    return String(r && r.text || '').replace(/\[[^\]]*\]|\([^)]*\)/g, ' ')
+      .replace(/\b(\w+)(?:[\s,.!?]+\1\b){3,}/gi, '$1') // Whisper가 같은 말을 되풀이하는 오류 정리
+      .replace(/\s+/g, ' ').trim();
   }
 
   // 녹음: 목소리가 시작되면 모으고, 조용해지면 끝내요
@@ -59,7 +72,6 @@ window.ASR = (() => {
       clearTimeout(waitT); clearTimeout(maxT);
       try { proc && (proc.onaudioprocess = null); proc && proc.disconnect(); src && src.disconnect(); sink && sink.disconnect(); } catch {}
       try { stream && stream.getTracks().forEach(t => t.stop()); } catch {}  // 마이크를 확실히 놓아요
-      try { ctx && ctx.close(); } catch {}
       log('mic off');
     };
     const finish = (keep = true) => {
@@ -84,9 +96,9 @@ window.ASR = (() => {
       }
       if (done) { try { stream.getTracks().forEach(t => t.stop()); } catch {} return; }
       log('mic on');
-      const AC = window.AudioContext || window.webkitAudioContext;
-      ctx = new AC();
-      try { await ctx.resume(); } catch {}
+      ctx = prime();
+      try { if (ctx.state !== 'running') await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 800))]); } catch {}
+      log('audio ' + ctx.state);
       sr = ctx.sampleRate;
       src = ctx.createMediaStreamSource(stream);
       proc = ctx.createScriptProcessor(4096, 1, 1);
@@ -136,5 +148,5 @@ window.ASR = (() => {
     return out;
   }
 
-  return { load, transcribe, record, onProgress, isReady: () => ready, supported: () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext)) };
+  return { load, transcribe, record, prime, context: () => shared, onProgress, isReady: () => ready, supported: () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext)) };
 })();
