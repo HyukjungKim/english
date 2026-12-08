@@ -65,7 +65,7 @@ window.ASR = (() => {
     const { waitMs = 9000, maxMs = 30000, silenceMs = 1600, expectWords = 0, onState, log = () => {} } = opts;
     let stream = null, ctx = null, proc = null, src = null, sink = null, done = false, resolveFn;
     const chunks = [];
-    let sr = 48000, floor = null, speechStartIdx = -1, lastVoiceAt = 0, speechAt = 0;
+    let sr = 48000, floor = 0, thr = 0, peak = 0, voiceLvl = 0, speechStartIdx = -1, lastVoiceAt = 0, speechAt = 0;
     const t0 = performance.now();
     const p = new Promise(r => resolveFn = r);
     let waitT = null, maxT = null;
@@ -74,7 +74,7 @@ window.ASR = (() => {
       clearTimeout(waitT); clearTimeout(maxT);
       try { proc && (proc.onaudioprocess = null); proc && proc.disconnect(); src && src.disconnect(); sink && sink.disconnect(); } catch {}
       try { stream && stream.getTracks().forEach(t => t.stop()); } catch {}  // 마이크를 확실히 놓아요
-      log('mic off');
+      log(`mic off (loudest ${peak.toFixed(3)}, noise ${floor.toFixed(3)}, voice line ${thr.toFixed(3)})`);
     };
     const finish = (keep = true) => {
       if (done) return; done = true;
@@ -110,7 +110,7 @@ window.ASR = (() => {
       const chunkMs = 4096 / sr * 1000;
       const rmsArr = [], times = [];
       let started = false;
-      // 마이크가 켜지면 바로 말해도 돼요: 소음 크기는 녹음하면서 같이 재요 (지금까지 가장 조용했던 순간 = 주변 소음)
+      // 마이크가 켜지면 바로 말해도 돼요. 소음 크기와 목소리 크기는 녹음하면서 계속 재요.
       proc.onaudioprocess = e => {
         if (done) return;
         const d = new Float32Array(e.inputBuffer.getChannelData(0));
@@ -119,12 +119,20 @@ window.ASR = (() => {
         const rms = Math.sqrt(s / (d.length / 4));
         const now = performance.now();
         rmsArr.push(rms); times.push(now);
-        floor = Math.min(floor === null ? rms : floor, rms);
-        const thresh = Math.max(0.012, Math.min(Math.max(floor, 0.0015), 0.03) * 3);
+        peak = Math.max(peak, rms);
+        // 소음: 최근 3초 중 조용한 편(하위 20%) — 차 소음처럼 계속 나는 소리에도 따라가요
+        const recent = rmsArr.slice(-35).slice().sort((a, b) => a - b);
+        floor = recent[Math.floor(recent.length * 0.2)];
+        thr = Math.max(0.005, floor * 3);
         // 목소리 구간: 연속 두 조각 이상 기준보다 큰 곳 (앞에서부터 다시 계산해서, 바로 말해도 놓치지 않아요)
-        let first = -1, last = -1;
-        for (let i = 1; i < rmsArr.length; i++) if (rmsArr[i] > thresh && rmsArr[i - 1] > thresh) { if (first < 0) first = i - 1; last = i; }
+        let first = -1;
+        for (let i = 1; i < rmsArr.length; i++) if (rmsArr[i] > thr && rmsArr[i - 1] > thr) { first = i - 1; break; }
         if (first < 0) return;
+        // 내 목소리 크기(말한 구간 평균)보다 확 작아지면 말이 끝난 것으로 봐요
+        let vs = 0, vn = 0; for (let i = first; i < rmsArr.length; i++) if (rmsArr[i] > thr) { vs += rmsArr[i]; vn++; }
+        voiceLvl = vn ? vs / vn : 0;
+        const gate = Math.max(thr, voiceLvl * 0.25);
+        let last = first; for (let i = rmsArr.length - 1; i >= first; i--) if (rmsArr[i] > gate) { last = i; break; }
         if (!started) { started = true; log('voice'); onState && onState('hearing'); clearTimeout(waitT); }
         speechStartIdx = first; speechAt = times[first] - chunkMs; lastVoiceAt = times[last];
         // 아직 문장의 앞부분만 말했으면 더 기다려요 (따라 말하기)

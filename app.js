@@ -240,7 +240,7 @@ async function listenWhisper({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim
   if (cancelled) { if (activeRec === handle) activeRec = null; return ''; }
   micDiag.started = 1;
   rec = ASR.record({
-    waitMs, silenceMs, maxMs: maxMs || Math.max(30000, toks(expect).length * 1000 + 10000), expectWords: toks(expect).length, log: mlog,
+    waitMs, silenceMs, maxMs: maxMs || Math.max(20000, toks(expect).length * 800 + 6000), expectWords: toks(expect).length, log: mlog,
     onState: st => { if (st === 'on') { micDiag.audio = true; audioStartSeen = true; } if (st === 'hearing') micDiag.sound = true; onState?.(st); }
   });
   const r = await rec.promise;
