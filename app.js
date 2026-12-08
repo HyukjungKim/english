@@ -466,22 +466,33 @@ const LEVEL = {
 };
 // 주제별로 이미 한 상황 (반복 방지)
 const rpSeen = k => (k === 'dad' ? P.rp : (P.rpBy || {})[k]) || [];
+function familyNote() {
+  const y = new Date().getFullYear(), age = by => by ? ` (about ${y - by})` : '';
+  const kidWord = S.childSex === 'girl' ? 'daughter' : S.childSex === 'boy' ? 'son' : 'child';
+  const parts = [];
+  if (S.me) parts.push(`the learner is the ${S.me === 'dad' ? 'father' : 'mother'}${age(+S.meYear)}`);
+  if (S.partner === 'wife' || S.partner === 'husband') parts.push(`their ${S.partner}${age(+S.partnerYear)}`);
+  const m = childMonths();
+  parts.push(`their ${kidWord}${S.child ? ' ' + S.child : ''}${m != null ? ` (${m} months old)` : ''}`);
+  const pron = S.childSex === 'girl' ? ' Use she/her for the child.' : S.childSex === 'boy' ? ' Use he/him for the child.' : '';
+  return `Family: ${parts.join(', ')}.${pron} Bring the family in ONLY when it fits the scene naturally (e.g. a table for three, a high chair, a family room, a child ticket); most turns do not need it. Never force it.`;
+}
 function topicPrompt(drive) {
   const t = (TOPICS.find(t => t[0] === S.topic) || TOPICS[0]);
-  const kid = S.child ? `the child (call them "${S.child}")` : 'the child';
+  const kid = S.child ? `the child (call ${S.childSex === 'boy' ? 'him' : S.childSex === 'girl' ? 'her' : 'them'} "${S.child}")` : 'the child';
   if (t[0] === 'dad') return `Activity: PARENT ROLE-PLAY. Each turn, describe ONE short, concrete everyday situation with ${kid} in simple English (e.g. "Your little one just threw the spoon on the floor." or "It's bedtime, but your child wants to keep playing."), then ask "What would you say?". Rotate through meals, sleep, bath, play, going out, feelings, safety, discipline, praise and comforting. Pick situations that fit the child's age. IMPORTANT: every answer from the learner is what they would say TO THEIR CHILD in that situation. It is never addressed to you, even when it is a question like "Are you okay?" or "Are you feeling good?". Never answer it as if it were said to you, and never reply "I'm good, thank you".
 For each answer: correct real language mistakes (especially word order) in the JSON fields. Then in "reply": (1) one short comment on whether it fits the situation and the goal (for example, stopping the behavior, naming the feeling, setting a gentle limit), (2) if it could be better for this situation, give one natural phrase a native parent would actually say, starting with "You could say:", (3) then present the next situation and ask "What would you say?".${drive ? ' DRIVING: keep the whole reply under 45 words. One short sentence for each part. The next situation must be one short sentence.' : ''}${avoid}`;
   const seen = rpSeen(t[0]);
   const avoid = seen.length ? `\nScenes already practiced (do NOT repeat these or close variations; pick something different): ${seen.slice(-25).join('; ')}.` : '';
   const turn = `For each learner line: correct real language mistakes (especially word order) in the JSON fields. In "reply", stay in character and answer naturally as that person would, then move the scene forward with a short question or request. After 3 or 4 exchanges, finish the scene in one friendly line and start a NEW scene (put its label in "situation").${drive ? ' DRIVING: keep the whole reply under 40 words, short sentences only.' : ''}`;
-  if (t[0] === 'trip') return `Activity: TRAVEL ROLE-PLAY. You play the other person in a realistic travel scene, and the learner is a traveler, sometimes traveling with a toddler. Rotate through scenes such as: airport check-in, security, immigration, boarding, asking for directions, taxi, train or subway ticket, hotel check-in and requests, tourist information, lost item, pharmacy, renting a car. Start each scene with one short line setting it (e.g. "You're at the hotel front desk.") and then say your first line as the staff member. Use the polite, natural phrases staff really use.\n${turn}${avoid}`;
-  if (t[0] === 'shop') return `Activity: CAFE, RESTAURANT AND SHOP ROLE-PLAY. You play the staff member, and the learner is the customer, sometimes with a toddler. Rotate through scenes such as: ordering coffee (size, milk, for here or to go), a fast-food counter, being seated at a restaurant, ordering food with special requests or allergies, asking for a high chair, complaining politely about a wrong order, paying and splitting the bill, a bakery, a supermarket, a clothing store (sizes, trying on, refunds), a pharmacy. Start each scene with one short line setting it (e.g. "You're at a coffee shop counter.") and then say your first line as the staff member.\n${turn}${avoid}`;
+  if (t[0] === 'trip') return `Activity: TRAVEL ROLE-PLAY. You play the other person in a realistic travel scene, and the learner is a traveler, sometimes traveling with family (only when it fits naturally). Rotate through scenes such as: airport check-in, security, immigration, boarding, asking for directions, taxi, train or subway ticket, hotel check-in and requests, tourist information, lost item, pharmacy, renting a car. Start each scene with one short line setting it (e.g. "You're at the hotel front desk.") and then say your first line as the staff member. Use the polite, natural phrases staff really use.\n${turn}${avoid}`;
+  if (t[0] === 'shop') return `Activity: CAFE, RESTAURANT AND SHOP ROLE-PLAY. You play the staff member, and the learner is the customer, sometimes with family (only when it fits naturally). Rotate through scenes such as: ordering coffee (size, milk, for here or to go), a fast-food counter, being seated at a restaurant, ordering food with special requests or allergies, asking for a high chair, complaining politely about a wrong order, paying and splitting the bill, a bakery, a supermarket, a clothing store (sizes, trying on, refunds), a pharmacy. Start each scene with one short line setting it (e.g. "You're at a coffee shop counter.") and then say your first line as the staff member.\n${turn}${avoid}`;
   if (t[0] === 'coach') return `Activity: PARENT COACH. The learner will often ask, in Korean or English, how to say something to ${kid} (e.g. "이거 만지지 마 영어로?"). In "reply", give 1-2 short, natural phrases a native-speaking parent actually uses with a toddler, then invite them to say it out loud ("Try saying it."). If they say a phrase, check it and suggest the most natural version. If they don't ask anything, suggest a useful everyday phrase for parenting and ask them to repeat it.`;
   return `Topic: ${t[2]}.`;
 }
 function systemPrompt(drive) {
   const months = childMonths();
-  return `You are a warm, upbeat English coach for a Korean parent. Their goal: speak ONLY English to their child at home (one-parent-one-language) while the other parent speaks Korean, so the child grows up comfortable with English. ${months != null ? `The child is about ${months} months old.` : ''}${S.child ? ` The child's name is ${S.child}${S.childKo ? ` (Korean: ${S.childKo})` : ''}${S.childSay ? `, pronounced like "${S.childSay}"` : ''}. Speech recognition often mishears this name as similar-sounding English words (often split into two or three short ordinary words that sound like it). When the learner seems to be addressing the child, assume those words were the name: write the name in "original" and "corrected", and never count the mishearing as a mistake. If the words make sense as a normal sentence in context, keep them as they are.` : ''} The learner wants to practice SPEAKING and needs simple, natural, everyday spoken English. ${LEVEL[S.level] || LEVEL.intermediate}
+  return `You are a warm, upbeat English coach for a Korean parent. Their goal: speak ONLY English to their child at home (one-parent-one-language) while the other parent speaks Korean, so the child grows up comfortable with English. ${months != null ? `The child is about ${months} months old.` : ''}${S.child ? ` The child's name is ${S.child}${S.childKo ? ` (Korean: ${S.childKo})` : ''}${S.childSay ? `, pronounced like "${S.childSay}"` : ''}. Speech recognition often mishears this name as similar-sounding English words (often split into two or three short ordinary words that sound like it). When the learner seems to be addressing the child, assume those words were the name: write the name in "original" and "corrected", and never count the mishearing as a mistake. If the words make sense as a normal sentence in context, keep them as they are.` : ''} ${familyNote()} The learner wants to practice SPEAKING and needs simple, natural, everyday spoken English. ${LEVEL[S.level] || LEVEL.intermediate}
 ${topicPrompt(drive)}
 ${drive ? 'The learner is DRIVING and only hears you through a speaker. Never mention anything visual. Keep every reply to 1-2 short sentences that end with one easy question or prompt, so the conversation keeps flowing safely.' : 'Keep each reply to 1-3 short sentences and usually end with a question to keep the conversation going.'}
 
@@ -1040,7 +1051,7 @@ function renderSettings() {
   renderSayChips();
   $('set-key').value = S.key; $('set-model').value = S.model; $('set-level').value = S.level;
   $('set-rate').value = S.rate; $('rate-val').textContent = S.rate.toFixed(2) + 'x';
-  $('set-repeat').checked = S.repeatFix; $('set-ko').checked = S.koExplain; $('set-auto').checked = S.autoRead; $('set-explain-ko').checked = !!S.explainKo; $('set-micdebug').checked = !!S.micDebug; $('set-asr').value = S.asrModel || 'whisper-base.en';
+  $('set-repeat').checked = S.repeatFix; $('set-ko').checked = S.koExplain; $('set-auto').checked = S.autoRead; $('set-explain-ko').checked = !!S.explainKo; $('set-micdebug').checked = !!S.micDebug; $('set-me').value = S.me || ''; $('set-me-year').value = S.meYear || ''; $('set-partner').value = S.partner || ''; $('set-partner-year').value = S.partnerYear || ''; $('set-child-sex').value = S.childSex || ''; $('set-asr').value = S.asrModel || 'whisper-base.en';
   loadVoices();
 }
 // 붙여넣는 순간 바로 저장 (화면을 그냥 나가도 남도록)
@@ -1073,6 +1084,9 @@ $('set-repeat').onchange = e => { S.repeatFix = e.target.checked; saveS(); };
 $('set-ko').onchange = e => { S.koExplain = e.target.checked; saveS(); };
 $('set-auto').onchange = e => { S.autoRead = e.target.checked; saveS(); };
 $('set-explain-ko').onchange = e => { S.explainKo = e.target.checked; saveS(); };
+['me', 'partner', 'child-sex'].forEach(k => { const key = { me: 'me', partner: 'partner', 'child-sex': 'childSex' }[k]; $('set-' + k).onchange = e => { S[key] = e.target.value; saveS(); }; });
+$('set-me-year').onchange = e => { S.meYear = e.target.value.replace(/\D/g, '').slice(0, 4); saveS(); };
+$('set-partner-year').onchange = e => { S.partnerYear = e.target.value.replace(/\D/g, '').slice(0, 4); saveS(); };
 $('set-micdebug').onchange = e => { S.micDebug = e.target.checked; saveS(); };
 $('set-asr').onchange = e => { S.asrModel = e.target.value; saveS(); if (window.ASR) { ASR.setModel(S.asrModel); ASR.load().catch(() => {}); showAsrProgress(); } };
 $('set-credit').onchange = e => {

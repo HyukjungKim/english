@@ -357,3 +357,6 @@ button.stats{width:100%;text-align:left}
 .d-scn button{height:48px;border-radius:14px;background:#1C1D21;color:#8B95A1;font-size:14px;font-weight:700;line-height:1.15;padding:0 4px}
 .d-scn button.on{background:#2B2D33;color:#fff;box-shadow:inset 0 0 0 2px #3182F6}
 #word-deck{grid-template-columns:repeat(3,minmax(0,1fr))}
+.fam{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.fam label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--sub);font-weight:600}
+.fam select,.fam input{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:100%;-webkit-appearance:none;appearance:none}

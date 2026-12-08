@@ -240,6 +240,17 @@
     </label>
   </section>
   <section class="group">
+    <div class="field">
+      <span>My family</span>
+      <div class="fam">
+        <label>I am<select id="set-me"><option value="">—</option><option value="dad">Dad</option><option value="mom">Mom</option></select></label>
+        <label>Born<input id="set-me-year" type="number" inputmode="numeric" placeholder="1990" min="1940" max="2015"></label>
+        <label>Partner<select id="set-partner"><option value="">—</option><option value="wife">Wife</option><option value="husband">Husband</option><option value="none">None</option></select></label>
+        <label>Born<input id="set-partner-year" type="number" inputmode="numeric" placeholder="1990" min="1940" max="2015"></label>
+        <label>Child<select id="set-child-sex"><option value="">—</option><option value="girl">Daughter</option><option value="boy">Son</option></select></label>
+      </div>
+      <small>Talk uses this only when it fits naturally (for example, a table for three, or a high chair). Saved only on this phone.</small>
+    </div>
     <label class="field">
       <span>Child's birthday</span>
       <input id="set-born" type="date">
