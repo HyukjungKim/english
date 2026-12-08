@@ -262,7 +262,7 @@ async function listenWhisper({ maxMs, waitMs = 9000, silenceMs = 1600, onInterim
 let asrToastOff = null;
 function showAsrProgress() {
   if (asrToastOff || ASR.isReady()) return;
-  toast('Downloading the speech engine (first time only, about 60MB)…', 60000);
+  toast('Downloading the speech engine (first time only)…', 60000);
   asrToastOff = ASR.onProgress(pct => {
     if (pct >= 100) { toast('Speech engine ready.', 2000); asrToastOff && asrToastOff(); asrToastOff = null; }
     else $('toast').textContent = `Downloading the speech engine… ${pct}% (first time only)`;
@@ -480,12 +480,16 @@ ${drive ? 'The learner is DRIVING and only hears you through a speaker. Never me
 Each user message is the learner's latest line (often a speech-to-text transcript, so ignore capitalization, punctuation, filler words like "um", and obvious transcription glitches).
 For every learner line, check it carefully for mistakes, with special attention to WORD ORDER (e.g. "I yesterday went", "What you are doing?", "I very like it", adjective/adverb placement, question order, Korean-style ordering). Also catch clear grammar or word-choice errors that a native speaker would notice. Do not nitpick style or tiny issues that sound natural in casual speech.
 
+The transcript comes from automatic speech recognition, often in a noisy car, so it can contain sound-alike errors (e.g. "through" for "throw", "light" for "right"). Use the context to work out what the learner most likely meant.
+- If a word is clearly a sound-alike of the intended word, do NOT call it a grammar mistake. Use error_type "pronunciation" only if the sounds are commonly confused by Korean speakers (r/l, f/p, v/b, th/s, short i/long ee, vowels like "oh" vs "oo"), and explain the sound to fix. Otherwise just treat it as the intended word.
+- If the transcript is too garbled to understand what they meant, set has_error false and, in "reply", kindly ask them to say it again. Do not guess a strange sentence.
+
 Fill the JSON fields:
 - has_error: true only if there is a real mistake worth fixing.
-- error_type: "word_order", "grammar", "word_choice", or "none".
+- error_type: "word_order", "grammar", "word_choice", "pronunciation", or "none".
 - original: the learner's line as they said it (cleaned of filler).
-- corrected: the most natural corrected version of their whole line (same meaning). Empty string if no error.
-- explanation_ko: if has_error, ONE short sentence explaining the fix, written in ${S.explainKo ? 'Korean (e.g. "부사 yesterday는 문장 끝에 와요.")' : 'simple, clear English a learner can follow (e.g. "Put yesterday at the end of the sentence.")'}. Empty string otherwise.
+- corrected: what a native-speaking parent would NATURALLY say to express the same intention, in short, simple spoken sentences. Do not just patch the learner's words; rewrite freely when their structure is awkward (e.g. instead of "It's when you finish your dinner and then you get your toy", write "You can have your toy after dinner, okay?"). Read it once more and make sure it is something a native speaker would really say. Empty string if no error.
+- explanation_ko: if has_error, ONE short, accurate sentence explaining the most important fix (the key change, not every edit), written in ${S.explainKo ? 'Korean (e.g. "부사 yesterday는 문장 끝에 와요.")' : 'simple, clear English a learner can follow (e.g. "Put yesterday at the end of the sentence.")'}. Empty string otherwise.
 - reply: your natural conversational response in English to what they meant. Do not repeat the correction inside reply.
 
 The reply and corrected text are READ ALOUD by a text-to-speech voice, so write the way people actually talk, not the way they write:
@@ -501,7 +505,7 @@ const SCHEMA = {
   type: 'object',
   properties: {
     has_error: { type: 'boolean' },
-    error_type: { type: 'string', enum: ['word_order', 'grammar', 'word_choice', 'none'] },
+    error_type: { type: 'string', enum: ['word_order', 'grammar', 'word_choice', 'pronunciation', 'none'] },
     original: { type: 'string' },
     corrected: { type: 'string' },
     explanation_ko: { type: 'string' },
@@ -613,7 +617,7 @@ function claudeErrorText(e) {
   if (/Failed to fetch|import|network|Load failed/i.test(m)) return 'Please check your internet connection.';
   return 'Error: ' + m.slice(0, 120);
 }
-const TYPE_KO = { word_order: 'Word order', grammar: 'Grammar', word_choice: 'Word choice' };
+const TYPE_KO = { word_order: 'Word order', grammar: 'Grammar', word_choice: 'Word choice', pronunciation: 'Pronunciation' };
 const fixHTML = f => `<div class="fix"><span class="tag">${esc(TYPE_KO[f.type] || 'Fix')}</span><span class="was">${esc(f.was)}</span><span class="now">${esc(f.now)}</span>${f.why ? `<span class="why">${esc(f.why)}</span>` : ''}</div>`;
 
 /* ───────── 화면 이동 ───────── */
@@ -1028,7 +1032,7 @@ function renderSettings() {
   renderSayChips();
   $('set-key').value = S.key; $('set-model').value = S.model; $('set-level').value = S.level;
   $('set-rate').value = S.rate; $('rate-val').textContent = S.rate.toFixed(2) + 'x';
-  $('set-repeat').checked = S.repeatFix; $('set-ko').checked = S.koExplain; $('set-auto').checked = S.autoRead; $('set-explain-ko').checked = !!S.explainKo; $('set-micdebug').checked = !!S.micDebug;
+  $('set-repeat').checked = S.repeatFix; $('set-ko').checked = S.koExplain; $('set-auto').checked = S.autoRead; $('set-explain-ko').checked = !!S.explainKo; $('set-micdebug').checked = !!S.micDebug; $('set-asr').value = S.asrModel || 'whisper-base.en';
   loadVoices();
 }
 // 붙여넣는 순간 바로 저장 (화면을 그냥 나가도 남도록)
@@ -1062,6 +1066,7 @@ $('set-ko').onchange = e => { S.koExplain = e.target.checked; saveS(); };
 $('set-auto').onchange = e => { S.autoRead = e.target.checked; saveS(); };
 $('set-explain-ko').onchange = e => { S.explainKo = e.target.checked; saveS(); };
 $('set-micdebug').onchange = e => { S.micDebug = e.target.checked; saveS(); };
+$('set-asr').onchange = e => { S.asrModel = e.target.value; saveS(); if (window.ASR) { ASR.setModel(S.asrModel); ASR.load().catch(() => {}); showAsrProgress(); } };
 $('set-credit').onchange = e => {
   const v = parseFloat(String(e.target.value).replace(/[^0-9.]/g, ''));
   S.credit = v > 0 ? v : 0; S.creditSince = Date.now(); saveS(); renderCredit();
@@ -1625,7 +1630,7 @@ function renderStats() {
 
   // 대화 실수 유형
   const talks = L.filter(x => x.k === 'talk');
-  const et = ['word_order', 'grammar', 'word_choice'].map(e => ({ label: TYPE_KO[e], v: talks.filter(x => x.e === e).length })).filter(r => r.v).sort((a, b) => b.v - a.v);
+  const et = ['word_order', 'grammar', 'word_choice', 'pronunciation'].map(e => ({ label: TYPE_KO[e], v: talks.filter(x => x.e === e).length })).filter(r => r.v).sort((a, b) => b.v - a.v);
   parts.push(card('Mistakes fixed in Talk', talks.length ? `${talks.filter(x => x.e && x.e !== 'none').length} of ${talks.length} turns` : '-', hbars(et, { fmt: times })));
 
   // 자꾸 틀리는 문장
@@ -1733,6 +1738,7 @@ try {
   }
 } catch {}
 
+if (window.ASR) ASR.setModel(S.asrModel || 'whisper-base.en');
 /* ───────── 시작 ───────── */
 try {
   const k = JSON.parse(sessionStorage.getItem('eng.keep') || 'null'); sessionStorage.removeItem('eng.keep');

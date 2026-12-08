@@ -217,6 +217,14 @@
     <p class="note" id="set-test-out"></p>
     <button class="soft wide" id="mic-test">Test microphone</button>
     <p class="note" id="mic-test-out"></p>
+    <label class="field">
+      <span>Speech recognition</span>
+      <select id="set-asr">
+        <option value="whisper-base.en">Accurate (recommended, 77MB download)</option>
+        <option value="whisper-tiny.en">Fast (41MB download)</option>
+      </select>
+      <small>Runs on your phone, free. The first use downloads the model once.</small>
+    </label>
     <label class="toggle"><span>Show mic details under mic buttons</span><input type="checkbox" id="set-micdebug"><i></i></label>
     <div class="credit" id="credit-box"></div>
     <div class="links">
