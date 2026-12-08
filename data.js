@@ -172,9 +172,7 @@ window.TOPICS = [
   ["drive","Commute","Commuting and driving"],
   ["work","Work","Work and colleagues"],
   ["food","Food","Food and restaurants"],
-  ["travel","Travel","Travel plans and memories"],
   ["hobby","Hobbies","Hobbies and weekends"],
-  ["role","Cafe & hotel","A role-play: ordering at a cafe, then checking in at a hotel"]
 ];
 
 // 육아 상황별 표현: [id, 이름, [[영어, 한국어], ...]]
@@ -356,7 +354,9 @@ window.SOUNDS = [
 ];
 
 TOPICS.unshift(
-  ["dad","Parent role-play","PARENT ROLE-PLAY"],
+  ["dad","Parenting","PARENT ROLE-PLAY"],
+  ["trip","Travel","TRAVEL ROLE-PLAY"],
+  ["shop","Cafe & restaurant","SHOP ROLE-PLAY"],
   ["coach","How do I say…?","PARENT COACH"]
 );
 
@@ -611,3 +611,57 @@ window.VOCAB = [
   ["highway","고속도로","The highway is busy today.","오늘 고속도로가 막혀."],
   ["accident","사고","There was an accident on the bridge.","다리에서 사고가 있었어."]
 ].filter(w => !w[0].includes(' '));
+
+// 여행·카페·식당 표현: [표현, 뜻, 예문, 예문 해석, 'tr'] (Words 화면의 'Travel & dining' 탭)
+window.TRAVEL_WORDS = [
+  ["check in","체크인하다","I'd like to check in, please.","체크인하고 싶어요."],
+  ["check out","체크아웃하다","What time do we need to check out?","몇 시에 체크아웃해야 해요?"],
+  ["window seat","창가 자리","Could I get a window seat?","창가 자리로 주실 수 있나요?"],
+  ["aisle seat","통로 자리","I'd prefer an aisle seat.","통로 자리가 더 좋아요."],
+  ["carry-on","기내용 가방","Is this bag okay as a carry-on?","이 가방 기내용으로 괜찮나요?"],
+  ["boarding pass","탑승권","Here's my boarding pass.","여기 제 탑승권이요."],
+  ["get on","(탈것에) 타다","We need to get on the bus here.","여기서 버스를 타야 해."],
+  ["get off","(탈것에서) 내리다","Which stop should I get off at?","어느 정류장에서 내려야 해요?"],
+  ["round trip","왕복","A round-trip ticket to Osaka, please.","오사카 왕복표 한 장 주세요."],
+  ["one way","편도","Is this a one-way street?","여기 일방통행이에요?"],
+  ["lost and found","분실물 센터","Where is the lost and found?","분실물 센터가 어디예요?"],
+  ["sold out","매진된","Sorry, the tickets are sold out.","죄송해요, 표가 매진됐어요."],
+  ["how far","얼마나 먼","How far is it from here?","여기서 얼마나 멀어요?"],
+  ["on foot","걸어서","Is it close enough to go on foot?","걸어갈 만큼 가까워요?"],
+  ["for here","매장에서 먹을게요","For here, please.","매장에서 먹을게요."],
+  ["to go","포장","Can I get this to go?","이거 포장해 주실 수 있나요?"],
+  ["take a look","한번 보다","Can I take a look at the menu?","메뉴 좀 볼 수 있을까요?"],
+  ["go with","~로 하다(고르다)","I'll go with the pasta.","파스타로 할게요."],
+  ["on the side","따로 곁들여","Can I get the dressing on the side?","드레싱은 따로 주실 수 있나요?"],
+  ["split the bill","나눠서 계산하다","Can we split the bill?","나눠서 계산해도 될까요?"],
+  ["pay by card","카드로 계산하다","Can I pay by card?","카드로 계산해도 돼요?"],
+  ["keep the change","잔돈은 가지세요","Thank you, keep the change.","고마워요, 잔돈은 가지세요."],
+  ["high chair","아기 의자","Do you have a high chair?","아기 의자 있나요?"],
+  ["run out of","~이 다 떨어지다","Sorry, we've run out of that cake.","죄송해요, 그 케이크는 다 떨어졌어요."],
+  ["ready to order","주문할 준비가 된","Are you ready to order?","주문하시겠어요?"],
+  ["try on","입어 보다","Can I try this on?","이거 입어 봐도 돼요?"],
+  ["look for","찾다","I'm looking for a present for my son.","아들 선물을 찾고 있어요."],
+  ["just looking","그냥 둘러보는 중","I'm just looking, thanks.","그냥 둘러보는 중이에요, 고마워요."],
+  ["receipt","영수증","Could I have a receipt, please?","영수증 주시겠어요?"],
+  ["refund","환불","I'd like a refund for this.","이거 환불하고 싶어요."],
+  ["discount","할인","Is there a discount for kids?","아이 할인 있어요?"],
+  ["allergic","알레르기가 있는","My son is allergic to peanuts.","제 아들은 땅콩 알레르기가 있어요."],
+  ["vegetarian","채식의, 채식주의자","Do you have any vegetarian options?","채식 메뉴 있나요?"],
+  ["refill","리필","Can I get a refill, please?","리필해 주실 수 있나요?"],
+  ["napkin","냅킨","Could we get some more napkins?","냅킨 좀 더 주시겠어요?"],
+  ["straw","빨대","Can I have a straw for my son?","아들 빨대 하나 주실 수 있나요?"],
+  ["decaf","디카페인","One decaf latte, please.","디카페인 라테 한 잔 주세요."],
+  ["medium","중간 크기, 미디엄","I'd like my steak medium.","스테이크는 미디엄으로 해 주세요."],
+  ["itinerary","여행 일정","Here's our itinerary for the week.","이번 주 여행 일정이에요."],
+  ["sightseeing","관광","We're here for sightseeing.","관광하러 왔어요."],
+  ["souvenir","기념품","Let's buy a souvenir for Grandma.","할머니 드릴 기념품 사자."],
+  ["customs","세관","We have nothing to declare at customs.","세관에 신고할 건 없어요."],
+  ["delayed","지연된","Our flight is delayed by two hours.","비행기가 두 시간 지연됐어요."],
+  ["platform","승강장","Which platform does the train leave from?","기차가 몇 번 승강장에서 출발해요?"],
+  ["directions","길 안내","Could you give me directions to the station?","역까지 가는 길 좀 알려주시겠어요?"],
+  ["nearby","근처에","Is there a pharmacy nearby?","근처에 약국 있어요?"],
+  ["available","이용 가능한, 빈","Do you have a table available for three?","세 명 자리 있나요?"],
+  ["recommendation","추천","Do you have any recommendations?","추천해 주실 만한 거 있나요?"],
+  ["takeout","포장 음식","Let's get takeout tonight.","오늘 밤엔 포장해 먹자."],
+  ["tip","팁","Is the tip included?","팁이 포함돼 있나요?"]
+].map(w => [w[0], w[1], w[2], w[3], 'tr']);

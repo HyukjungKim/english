@@ -23,7 +23,8 @@ const nameIt = en => S.child ? en.replace(/\bsweetie\b/g, S.child) : en;
 const catPhrases = c => c[2].map(p => [nameIt(p[0]), p[1], c[1]]);
 // 단어: [단어, 뜻, 예문, 예문 해석]. 띄어쓰기가 있으면 숙어(Idioms), 없으면 단어(Words)
 WORDS.splice(0, WORDS.length, ...WORDS.map(w => [w[0], w[1], w[2], w[3] || (window.EX_KO || {})[w[2]] || '']), ...(window.VOCAB || []).filter(v => !WORDS.some(w => w[0] === v[0])));
-const deckOf = w => w[0].includes(' ') ? 'idioms' : 'words';
+(window.TRAVEL_WORDS || []).forEach(w => { if (!WORDS.some(x => x[0] === w[0])) WORDS.push(w); });
+const deckOf = w => w[4] === 'tr' ? 'travel' : w[0].includes(' ') ? 'idioms' : 'words';
 const deckList = () => WORDS.filter(w => deckOf(w) === (S.deck || 'idioms'));
 let ALL_PHRASES;
 // 기본 표현 + Claude가 만들어 준 새 표현
@@ -463,11 +464,18 @@ const LEVEL = {
   intermediate: 'The learner is intermediate. Use natural everyday English, sentences under 18 words.',
   advanced: 'The learner is advanced. Speak naturally like a native friend, including common idioms.'
 };
+// 주제별로 이미 한 상황 (반복 방지)
+const rpSeen = k => (k === 'dad' ? P.rp : (P.rpBy || {})[k]) || [];
 function topicPrompt(drive) {
   const t = (TOPICS.find(t => t[0] === S.topic) || TOPICS[0]);
   const kid = S.child ? `the child (call them "${S.child}")` : 'the child';
   if (t[0] === 'dad') return `Activity: PARENT ROLE-PLAY. Each turn, describe ONE short, concrete everyday situation with ${kid} in simple English (e.g. "Your little one just threw the spoon on the floor." or "It's bedtime, but your child wants to keep playing."), then ask "What would you say?". Rotate through meals, sleep, bath, play, going out, feelings, safety, discipline, praise and comforting. Pick situations that fit the child's age. IMPORTANT: every answer from the learner is what they would say TO THEIR CHILD in that situation. It is never addressed to you, even when it is a question like "Are you okay?" or "Are you feeling good?". Never answer it as if it were said to you, and never reply "I'm good, thank you".
-For each answer: correct real language mistakes (especially word order) in the JSON fields. Then in "reply": (1) one short comment on whether it fits the situation and the goal (for example, stopping the behavior, naming the feeling, setting a gentle limit), (2) if it could be better for this situation, give one natural phrase a native parent would actually say, starting with "You could say:", (3) then present the next situation and ask "What would you say?".${drive ? ' DRIVING: keep the whole reply under 45 words. One short sentence for each part. The next situation must be one short sentence.' : ''}${(P.rp || []).length ? `\nSituations already practiced (do NOT repeat these or close variations; pick something different): ${P.rp.slice(-25).join('; ')}.` : ''}`;
+For each answer: correct real language mistakes (especially word order) in the JSON fields. Then in "reply": (1) one short comment on whether it fits the situation and the goal (for example, stopping the behavior, naming the feeling, setting a gentle limit), (2) if it could be better for this situation, give one natural phrase a native parent would actually say, starting with "You could say:", (3) then present the next situation and ask "What would you say?".${drive ? ' DRIVING: keep the whole reply under 45 words. One short sentence for each part. The next situation must be one short sentence.' : ''}${avoid}`;
+  const seen = rpSeen(t[0]);
+  const avoid = seen.length ? `\nScenes already practiced (do NOT repeat these or close variations; pick something different): ${seen.slice(-25).join('; ')}.` : '';
+  const turn = `For each learner line: correct real language mistakes (especially word order) in the JSON fields. In "reply", stay in character and answer naturally as that person would, then move the scene forward with a short question or request. After 3 or 4 exchanges, finish the scene in one friendly line and start a NEW scene (put its label in "situation").${drive ? ' DRIVING: keep the whole reply under 40 words, short sentences only.' : ''}`;
+  if (t[0] === 'trip') return `Activity: TRAVEL ROLE-PLAY. You play the other person in a realistic travel scene, and the learner is a traveler, sometimes traveling with a toddler. Rotate through scenes such as: airport check-in, security, immigration, boarding, asking for directions, taxi, train or subway ticket, hotel check-in and requests, tourist information, lost item, pharmacy, renting a car. Start each scene with one short line setting it (e.g. "You're at the hotel front desk.") and then say your first line as the staff member. Use the polite, natural phrases staff really use.\n${turn}${avoid}`;
+  if (t[0] === 'shop') return `Activity: CAFE, RESTAURANT AND SHOP ROLE-PLAY. You play the staff member, and the learner is the customer, sometimes with a toddler. Rotate through scenes such as: ordering coffee (size, milk, for here or to go), a fast-food counter, being seated at a restaurant, ordering food with special requests or allergies, asking for a high chair, complaining politely about a wrong order, paying and splitting the bill, a bakery, a supermarket, a clothing store (sizes, trying on, refunds), a pharmacy. Start each scene with one short line setting it (e.g. "You're at a coffee shop counter.") and then say your first line as the staff member.\n${turn}${avoid}`;
   if (t[0] === 'coach') return `Activity: PARENT COACH. The learner will often ask, in Korean or English, how to say something to ${kid} (e.g. "이거 만지지 마 영어로?"). In "reply", give 1-2 short, natural phrases a native-speaking parent actually uses with a toddler, then invite them to say it out loud ("Try saying it."). If they say a phrase, check it and suggest the most natural version. If they don't ask anything, suggest a useful everyday phrase for parenting and ask them to repeat it.`;
   return `Topic: ${t[2]}.`;
 }
@@ -571,7 +579,7 @@ async function askClaude(userText, { drive = false, signal, nolog = false } = {}
   if (history.length > 60) history = history.slice(-40).filter((m, i, a) => i > 0 || m.role === 'user');
   while (history.length && history[0].role !== 'user') history.shift();
   P.turns++; markToday();
-  if (out.situation) { P.rp = (P.rp || []).filter(x => x !== out.situation).concat(out.situation).slice(-40); }
+  if (out.situation) { const k = S.topic || 'dad', list = rpSeen(k).filter(x => x !== out.situation).concat(out.situation).slice(-40); if (k === 'dad') P.rp = list; else { P.rpBy = P.rpBy || {}; P.rpBy[k] = list; } }
   saveP();
   if (!nolog && userText !== '[START]' && !/[ㄱ-힣]/.test(userText)) logAttempt({ k: 'talk', h: userText, tg: out.corrected || '', e: out.has_error ? out.error_type : 'none', s: out.has_error ? 0 : 100 });
   if (out.has_error && out.corrected) {
@@ -1418,7 +1426,14 @@ async function wakeLock(on) {
     else if (!on && D.wake) { await D.wake.release(); D.wake = null; }
   } catch {}
 }
+function renderScenes() {
+  const el = $('d-scn'); if (!el) return;
+  el.hidden = D.mode !== 'talk';
+  if (!DRIVE_SCENES.some(x => x[0] === S.topic)) { S.topic = 'dad'; saveS(); }
+  el.innerHTML = DRIVE_SCENES.map(([k, n]) => `<button data-scn="${k}" class="${k === S.topic ? 'on' : ''}">${esc(n)}</button>`).join('');
+}
 function openDrive() {
+  renderScenes();
   unlockAudio(true);
   if (window.ASR) { ASR.load().catch(() => {}); if (!ASR.isReady()) showAsrProgress(); }
   $('drive').hidden = false;
@@ -1426,18 +1441,26 @@ function openDrive() {
   dSet('', 'Tap anywhere to start', modeTitle(), modeDesc());
   wakeLock(true);
 }
-const modeTitle = () => ({ talk: S.topic === 'dad' ? 'Parent role-play' : 'English talk', say: 'Parent phrases', sound: 'Pronunciation · ' + curSound().name, words: 'Words' })[D.mode];
-const modeDesc = () => ({ talk: "Hear a situation and say what you'd tell your child. Word order mistakes get fixed right away.", say: 'Repeat at first. Once you know a phrase, hear only the Korean and say it in English.', sound: 'Practice tricky sounds by comparing word pairs.', words: 'Hear the word, its meaning and an example, then say the example.' })[D.mode];
+const DRIVE_SCENES = [['dad', 'Parenting'], ['trip', 'Travel'], ['shop', 'Cafe & restaurant'], ['free', 'Free talk']];
+const modeTitle = () => ({ talk: ({ dad: 'Parenting role-play', trip: 'Travel role-play', shop: 'Cafe & restaurant role-play', coach: 'How do I say…?' })[S.topic] || 'English talk', say: 'Parent phrases', sound: 'Pronunciation · ' + curSound().name, words: 'Words' })[D.mode];
+const modeDesc = () => ({ talk: ({ trip: "I play the airport, hotel or taxi staff. You're the traveler. Mistakes get fixed right away.", shop: "I play the barista, server or shop clerk. You're the customer. Mistakes get fixed right away.", free: 'Talk about anything. Mistakes get fixed right away.' })[S.topic] || "Hear a situation and say what you'd tell your child. Word order mistakes get fixed right away.", say: 'Repeat at first. Once you know a phrase, hear only the Korean and say it in English.', sound: 'Practice tricky sounds by comparing word pairs.', words: 'Hear the word, its meaning and an example, then say the example.' })[D.mode];
 function closeDrive() {
   actx = null; // 녹음용 처리기는 닫지 않고 계속 써요
   dPause(); D.started = false; $('drive').hidden = true; wakeLock(false); renderHome(); }
 $('open-drive').onclick = () => { openDrive(); };
 $('d-exit').onclick = closeDrive;
+$('d-scn').onclick = e => {
+  const b = e.target.closest('[data-scn]'); if (!b || b.dataset.scn === S.topic) return;
+  const was = D.active; dPause();
+  S.topic = b.dataset.scn; saveS(); D.history = []; D.lastReply = ''; renderScenes();
+  dSet('', was ? 'Starting' : 'Tap anywhere to start', modeTitle(), modeDesc());
+  if (was) dStart();
+};
 $('d-stage').onclick = () => { if (D.active) dPause(); else dStart(); };
 $('d-mode').onclick = e => {
   const b = e.target.closest('[data-m]'); if (!b) return;
   const was = D.active; dPause();
-  D.mode = b.dataset.m; store.set('dMode', D.mode);
+  D.mode = b.dataset.m; store.set('dMode', D.mode); renderScenes();
   document.querySelectorAll('#d-mode button').forEach(x => x.classList.toggle('on', x === b));
   dSet('', was ? 'Starting' : 'Tap anywhere to start', modeTitle(), modeDesc());
   if (was) dStart();
