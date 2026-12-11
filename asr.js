@@ -120,9 +120,9 @@ window.ASR = (() => {
         const now = performance.now();
         rmsArr.push(rms); times.push(now);
         peak = Math.max(peak, rms);
-        // 소음: 최근 3초 중 조용한 편(하위 20%) — 차 소음처럼 계속 나는 소리에도 따라가요
-        const recent = rmsArr.slice(-35).slice().sort((a, b) => a - b);
-        floor = recent[Math.floor(recent.length * 0.2)];
+        // 소음 크기: 지금까지 녹음 전체에서 조용한 쪽 15% (말 사이사이 짧은 틈이 있어서, 길게 말해도 소음 기준이 내 목소리로 올라가지 않아요)
+        const sorted = rmsArr.slice().sort((a, b) => a - b);
+        floor = sorted[Math.floor((sorted.length - 1) * 0.15)];
         thr = Math.max(0.005, floor * 3);
         // 목소리 구간: 연속 두 조각 이상 기준보다 큰 곳 (앞에서부터 다시 계산해서, 바로 말해도 놓치지 않아요)
         let first = -1;
@@ -131,7 +131,7 @@ window.ASR = (() => {
         // 내 목소리 크기(말한 구간 평균)보다 확 작아지면 말이 끝난 것으로 봐요
         let vs = 0, vn = 0; for (let i = first; i < rmsArr.length; i++) if (rmsArr[i] > thr) { vs += rmsArr[i]; vn++; }
         voiceLvl = vn ? vs / vn : 0;
-        const gate = Math.max(thr, voiceLvl * 0.25);
+        const gate = Math.max(thr, voiceLvl * 0.1); // 목소리가 조금 작아져도 말하는 중으로 봐요
         let last = first; for (let i = rmsArr.length - 1; i >= first; i--) if (rmsArr[i] > gate) { last = i; break; }
         if (!started) { started = true; log('voice'); onState && onState('hearing'); clearTimeout(waitT); }
         speechStartIdx = first; speechAt = times[first] - chunkMs; lastVoiceAt = times[last];

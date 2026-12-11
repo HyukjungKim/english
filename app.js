@@ -479,11 +479,11 @@ function familyNote() {
 }
 function topicPrompt(drive) {
   const t = (TOPICS.find(t => t[0] === S.topic) || TOPICS[0]);
+  const seen = rpSeen(t[0]);
+  const avoid = seen.length ? `\nScenes already practiced (do NOT repeat these or close variations; pick something different): ${seen.slice(-25).join('; ')}.` : '';
   const kid = S.child ? `the child (call ${S.childSex === 'boy' ? 'him' : S.childSex === 'girl' ? 'her' : 'them'} "${S.child}")` : 'the child';
   if (t[0] === 'dad') return `Activity: PARENT ROLE-PLAY. Each turn, describe ONE short, concrete everyday situation with ${kid} in simple English (e.g. "Your little one just threw the spoon on the floor." or "It's bedtime, but your child wants to keep playing."), then ask "What would you say?". Rotate through meals, sleep, bath, play, going out, feelings, safety, discipline, praise and comforting. Pick situations that fit the child's age. IMPORTANT: every answer from the learner is what they would say TO THEIR CHILD in that situation. It is never addressed to you, even when it is a question like "Are you okay?" or "Are you feeling good?". Never answer it as if it were said to you, and never reply "I'm good, thank you".
 For each answer: correct real language mistakes (especially word order) in the JSON fields. Then in "reply": (1) one short comment on whether it fits the situation and the goal (for example, stopping the behavior, naming the feeling, setting a gentle limit), (2) if it could be better for this situation, give one natural phrase a native parent would actually say, starting with "You could say:", (3) then present the next situation and ask "What would you say?".${drive ? ' DRIVING: keep the whole reply under 45 words. One short sentence for each part. The next situation must be one short sentence.' : ''}${avoid}`;
-  const seen = rpSeen(t[0]);
-  const avoid = seen.length ? `\nScenes already practiced (do NOT repeat these or close variations; pick something different): ${seen.slice(-25).join('; ')}.` : '';
   const turn = `For each learner line: correct real language mistakes (especially word order) in the JSON fields. In "reply", stay in character and answer naturally as that person would, then move the scene forward with a short question or request. After 3 or 4 exchanges, finish the scene in one friendly line and start a NEW scene (put its label in "situation").${drive ? ' DRIVING: keep the whole reply under 40 words, short sentences only.' : ''}`;
   if (t[0] === 'trip') return `Activity: TRAVEL ROLE-PLAY. You play the other person in a realistic travel scene, and the learner is a traveler, sometimes traveling with family (only when it fits naturally). Rotate through scenes such as: airport check-in, security, immigration, boarding, asking for directions, taxi, train or subway ticket, hotel check-in and requests, tourist information, lost item, pharmacy, renting a car. Start each scene with one short line setting it (e.g. "You're at the hotel front desk.") and then say your first line as the staff member. Use the polite, natural phrases staff really use.\n${turn}${avoid}`;
   if (t[0] === 'shop') return `Activity: CAFE, RESTAURANT AND SHOP ROLE-PLAY. You play the staff member, and the learner is the customer, sometimes with family (only when it fits naturally). Rotate through scenes such as: ordering coffee (size, milk, for here or to go), a fast-food counter, being seated at a restaurant, ordering food with special requests or allergies, asking for a high chair, complaining politely about a wrong order, paying and splitting the bill, a bakery, a supermarket, a clothing store (sizes, trying on, refunds), a pharmacy. Start each scene with one short line setting it (e.g. "You're at a coffee shop counter.") and then say your first line as the staff member.\n${turn}${avoid}`;
@@ -690,7 +690,7 @@ async function micListen(btn, onInterim, { resume = false, prompt = '', expect =
     if (micOwner !== btn) { label.textContent = orig; return null; } // 읽는 중에 다시 눌러 취소
   }
   label.textContent = 'Starting mic…';
-  const t = await listen({ onInterim, waitMs: 10000, silenceMs: expect ? 1200 : 2000, expect, resume, recover: true, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : st === 'reset' ? 'Resetting mic…' : st === 'loading' ? 'Loading speech engine…' : st === 'thinking' ? 'Checking…' : label.textContent; } });
+  const t = await listen({ onInterim, waitMs: 10000, silenceMs: expect ? 1200 : 2000, expect, resume, recover: true, maxMs: resume ? 45000 : undefined, onState: st => { if (micOwner === btn) label.textContent = st === 'on' ? 'Listening… speak now' : st === 'hearing' ? 'Hearing you… tap to stop' : st === 'reset' ? 'Resetting mic…' : st === 'loading' ? 'Loading speech engine…' : st === 'thinking' ? 'Checking…' : label.textContent; } });
   label.textContent = orig; setMic(null);
   // 앱을 다시 여는 건 1분에 한 번만 (계속 반복되지 않게)
   let lastReopen = 0; try { lastReopen = +sessionStorage.getItem('eng.reopenAt') || 0; } catch {}
@@ -1176,11 +1176,11 @@ function splitForRepeat(text) {
   }
   return out.length ? out : [String(text)];
 }
-async function dListen(id, status = 'Listening', silenceMs = 1500, expect = '') {
+async function dListen(id, status = 'Listening', silenceMs = 1500, expect = '', maxMs = 0) {
   if (!alive(id)) throw 'stop';
   beep(880, 0.1); await sleep(180);
   dSet('listen', status);
-  const t = await listen({ waitMs: 8000, silenceMs, expect, onInterim: s => { if (alive(id)) $('d-sub').textContent = s; } });
+  const t = await listen({ waitMs: 8000, silenceMs, expect, maxMs: maxMs || undefined, onInterim: s => { if (alive(id)) $('d-sub').textContent = s; } });
   if (!alive(id)) throw 'stop';
   if (MIC_HELP[lastSRError]) throw new Error('MIC:' + lastSRError);
   await sleep(300); // 아이폰이 녹음에서 재생으로 바뀔 시간
@@ -1251,7 +1251,7 @@ async function driveTalk(id) {
     await dSpeak(id, lead ? `${lead} ${r.reply}` : r.reply); lead = '';
     let heard = '';
     for (;;) {
-      heard = await dListen(id, 'Listening', 2400);
+      heard = await dListen(id, 'Listening', 2400, '', 45000);
       if (!heard) {
         silent++;
         if (silent >= 2) { await dSpeak(id, "I'll wait. Tap the screen when you're ready."); dPause(); return; }
